@@ -197,6 +197,9 @@ func (TagResource) read(_ context.Context, client *ioriver.IORiverClient, id int
 	if err != nil {
 		return nil, err
 	}
+	if _, err := tagColorFromAPI(tag.Color); err != nil {
+		return nil, err
+	}
 	result := &TagWithServices{Tag: *tag}
 	result.Services, result.MembershipError = listTagServiceIDs(client, tag.Id)
 	return result, nil
