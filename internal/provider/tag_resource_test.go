@@ -566,6 +566,83 @@ func TestTagDeleteMissing(t *testing.T) {
 	}
 }
 
+func TestTagReadRejectsUnsupportedColor(t *testing.T) {
+	for _, mode := range []string{"import", "refresh"} {
+		t.Run(mode, func(t *testing.T) {
+			ctx := context.Background()
+			api, r := newTagResourceTestAPI(t)
+			api.tag = &ioriver.Tag{Id: testTagUUID, Name: "prod", Color: "#000000"}
+			api.members[testTagServiceA] = true
+			state := tagResourceTestState(t, tagResourceTestModel("prod", testTagServiceA))
+			if mode == "import" {
+				imported := frameworkresource.ImportStateResponse{
+					State: tagResourceTestState(t, TagResourceModel{Services: types.SetNull(types.StringType)}),
+				}
+				r.ImportState(ctx, frameworkresource.ImportStateRequest{ID: testTagUUID}, &imported)
+				if imported.Diagnostics.HasError() {
+					t.Fatal(imported.Diagnostics)
+				}
+				state = imported.State
+			}
+			resp := frameworkresource.ReadResponse{State: state}
+			r.Read(ctx, frameworkresource.ReadRequest{State: state}, &resp)
+			if !resp.Diagnostics.HasError() {
+				t.Fatal("unsupported color must fail the read, not silently leave state unchanged")
+			}
+			detail := resp.Diagnostics.Errors()[0].Detail()
+			for _, message := range []string{"unsupported backend tag color", "#000000", "supported palette color"} {
+				if !strings.Contains(detail, message) {
+					t.Fatalf("diagnostic %q must contain %q", detail, message)
+				}
+			}
+			if !resp.State.Raw.Equal(state.Raw) {
+				t.Fatal("failed read must preserve prior state")
+			}
+			if !api.members[testTagServiceA] {
+				t.Fatal("failed read must preserve service memberships")
+			}
+			for _, call := range api.calls {
+				if !strings.HasPrefix(call, "GET ") {
+					t.Fatalf("failed read must not mutate the API: %s", call)
+				}
+			}
+		})
+	}
+}
+
+func TestTagTerraformImportRejectsUnsupportedColor(t *testing.T) {
+	api, r := newTagResourceTestAPI(t)
+	api.tag = &ioriver.Tag{Id: testTagUUID, Name: "prod", Color: "#ABCDEF"}
+	api.members[testTagServiceA] = true
+	resource.UnitTest(t, resource.TestCase{
+		ProtoV6ProviderFactories: testAccProtoV6ProviderFactories,
+		Steps: []resource.TestStep{{
+			Config: fmt.Sprintf(`
+provider "ioriver" {
+  endpoint = %q
+  token = "test-token"
+}
+resource "ioriver_tag" "test" {
+  name = "prod"
+}`, r.client.EndpointUrl),
+			ResourceName:  tagTestResource,
+			ImportState:   true,
+			ImportStateId: testTagUUID,
+			ExpectError:   regexp.MustCompile(`unsupported backend tag color\s+"#ABCDEF"`),
+		}},
+	})
+	api.mu.Lock()
+	defer api.mu.Unlock()
+	if api.tag == nil || !api.members[testTagServiceA] {
+		t.Fatal("failed import must preserve the tag and its service memberships")
+	}
+	for _, call := range api.calls {
+		if !strings.HasPrefix(call, "GET ") {
+			t.Fatalf("failed import must not mutate the API: %s", call)
+		}
+	}
+}
+
 func TestTagImportPassthrough(t *testing.T) {
 	for _, id := range []string{testTagUUID, "backend-validates-this-id"} {
 		t.Run(id, func(t *testing.T) {
