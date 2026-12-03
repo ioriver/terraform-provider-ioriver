@@ -37,6 +37,30 @@ func TestResponseUTF8ByteLimits(t *testing.T) {
 	}
 }
 
+func TestUUIDValidator(t *testing.T) {
+	for _, tc := range []struct {
+		name  string
+		value types.String
+		fail  bool
+	}{
+		{"canonical", types.StringValue("697dd97d-437e-46f8-915f-1e28bab9df2c"), false},
+		{"malformed", types.StringValue("not-a-uuid"), true},
+		{"uppercase", types.StringValue("697DD97D-437E-46F8-915F-1E28BAB9DF2C"), true},
+		{"null", types.StringNull(), false},
+		{"unknown", types.StringUnknown(), false},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			var resp validator.StringResponse
+			UUIDValidator().ValidateString(context.Background(), validator.StringRequest{
+				Path: path.Root("uuid"), ConfigValue: tc.value,
+			}, &resp)
+			if resp.Diagnostics.HasError() != tc.fail {
+				t.Fatalf("expected error=%t, got %v", tc.fail, resp.Diagnostics)
+			}
+		})
+	}
+}
+
 func TestCustomResponseRedirectValidation(t *testing.T) {
 	ctx := context.Background()
 	for _, tc := range []struct {

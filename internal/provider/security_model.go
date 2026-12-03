@@ -173,22 +173,24 @@ type WafIgnoreParamsModel struct {
 
 // WafCustomRuleModel represents a single WAF custom rule.
 type WafCustomRuleModel struct {
-	Name         types.String                 `tfsdk:"name"`
-	Enabled      types.Bool                   `tfsdk:"enabled"`
-	Action       types.String                 `tfsdk:"action"`
-	Condition    *WafConditionExpressionModel `tfsdk:"condition"`
-	IgnoreParams *WafIgnoreParamsModel        `tfsdk:"ignore_params"`
+	Name                  types.String                 `tfsdk:"name"`
+	Enabled               types.Bool                   `tfsdk:"enabled"`
+	Action                types.String                 `tfsdk:"action"`
+	Condition             *WafConditionExpressionModel `tfsdk:"condition"`
+	IgnoreParams          *WafIgnoreParamsModel        `tfsdk:"ignore_params"`
+	BlockCustomResponseID types.String                 `tfsdk:"custom_response_id"`
 }
 
 // WafRateLimitRuleModel represents a single WAF rate-limit rule.
 type WafRateLimitRuleModel struct {
-	Name                 types.String                 `tfsdk:"name"`
-	Enabled              types.Bool                   `tfsdk:"enabled"`
-	Action               types.String                 `tfsdk:"action"`
-	NumOfRequests        types.Int64                  `tfsdk:"num_of_requests"`
-	TimeWindowSeconds    types.Int64                  `tfsdk:"time_window_seconds"`
-	BlockDurationSeconds types.Int64                  `tfsdk:"block_duration_seconds"`
-	Condition            *WafConditionExpressionModel `tfsdk:"condition"`
+	Name                  types.String                 `tfsdk:"name"`
+	Enabled               types.Bool                   `tfsdk:"enabled"`
+	Action                types.String                 `tfsdk:"action"`
+	NumOfRequests         types.Int64                  `tfsdk:"num_of_requests"`
+	TimeWindowSeconds     types.Int64                  `tfsdk:"time_window_seconds"`
+	BlockDurationSeconds  types.Int64                  `tfsdk:"block_duration_seconds"`
+	Condition             *WafConditionExpressionModel `tfsdk:"condition"`
+	BlockCustomResponseID types.String                 `tfsdk:"custom_response_id"`
 }
 
 // WafCheckpointWebAttacksModel maps to WAFCheckpointWebAttacks.
@@ -436,6 +438,11 @@ func customRuleAttributes() map[string]schema.Attribute {
 				stringvalidator.OneOf(wafCustomRuleActions...),
 			},
 		},
+		"custom_response_id": schema.StringAttribute{
+			MarkdownDescription: "UUID of a custom response defined in this service. Supported for any action; actual CDN behavior depends on the provider.",
+			Optional:            true,
+			Validators:          []validator.String{UUIDValidator()},
+		},
 		"ignore_params": schema.SingleNestedAttribute{
 			MarkdownDescription: "Parameters for the 'ignore' action (required when action = ignore)",
 			Optional:            true,
@@ -482,6 +489,11 @@ func rateLimitAttributes() map[string]schema.Attribute {
 			Validators: []validator.String{
 				stringvalidator.OneOf(wafRateLimitActions...),
 			},
+		},
+		"custom_response_id": schema.StringAttribute{
+			MarkdownDescription: "UUID of a custom response defined in this service. Supported for any action; actual CDN behavior depends on the provider.",
+			Optional:            true,
+			Validators:          []validator.String{UUIDValidator()},
 		},
 		"num_of_requests": schema.Int64Attribute{
 			MarkdownDescription: "Number of requests that trigger the rate limit",
@@ -887,11 +899,12 @@ func wafIgnoreParamsAttrTypes() map[string]attr.Type {
 
 func WafCustomRuleAttrTypes() map[string]attr.Type {
 	return map[string]attr.Type{
-		"name":          types.StringType,
-		"enabled":       types.BoolType,
-		"action":        types.StringType,
-		"condition":     types.ObjectType{AttrTypes: ConditionExpressionAttrTypes()},
-		"ignore_params": types.ObjectType{AttrTypes: wafIgnoreParamsAttrTypes()},
+		"name":               types.StringType,
+		"enabled":            types.BoolType,
+		"action":             types.StringType,
+		"condition":          types.ObjectType{AttrTypes: ConditionExpressionAttrTypes()},
+		"ignore_params":      types.ObjectType{AttrTypes: wafIgnoreParamsAttrTypes()},
+		"custom_response_id": types.StringType,
 	}
 }
 
@@ -904,6 +917,7 @@ func WafRateLimitRuleAttrTypes() map[string]attr.Type {
 		"time_window_seconds":    types.Int64Type,
 		"block_duration_seconds": types.Int64Type,
 		"condition":              types.ObjectType{AttrTypes: ConditionExpressionAttrTypes()},
+		"custom_response_id":     types.StringType,
 	}
 }
 
@@ -991,7 +1005,7 @@ func SecurityAttributes() map[string]schema.Attribute {
 			MarkdownDescription: "Named custom responses for WAF blocks, using inline text or a separately managed attachment.",
 			Optional:            true,
 			Validators:          []validator.List{listvalidator.SizeAtMost(10)},
-			PlanModifiers:       []planmodifier.List{NamedListPlanModifier("name")},
+			PlanModifiers:       []planmodifier.List{CustomResponseListPlanModifier()},
 			NestedObject:        schema.NestedAttributeObject{Attributes: CustomResponseAttributes()},
 		},
 		"enabled": schema.BoolAttribute{
@@ -1099,6 +1113,12 @@ func (s *SecurityModel) SecurityModelToMap(ctx context.Context, transformCtx *Se
 		if !rule.Enabled.IsNull() && !rule.Enabled.IsUnknown() {
 			ruleMap["enabled"] = rule.Enabled.ValueBool()
 		}
+		if rule.BlockCustomResponseID.IsUnknown() {
+			return nil, fmt.Errorf("rate_limit %q custom response ID is unknown at apply time", rule.Name.ValueString())
+		}
+		if !rule.BlockCustomResponseID.IsNull() {
+			ruleMap["block_custom_response_id"] = rule.BlockCustomResponseID.ValueString()
+		}
 		if rule.Condition != nil {
 			ruleMap["condition"] = ConditionExpressionToMapByCaller(ctx, rule.Condition, WafConditionSpec)
 		}
@@ -1116,6 +1136,12 @@ func (s *SecurityModel) SecurityModelToMap(ctx context.Context, transformCtx *Se
 		}
 		if !rule.Enabled.IsNull() && !rule.Enabled.IsUnknown() {
 			ruleMap["enabled"] = rule.Enabled.ValueBool()
+		}
+		if rule.BlockCustomResponseID.IsUnknown() {
+			return nil, fmt.Errorf("custom rule %q custom response ID is unknown at apply time", rule.Name.ValueString())
+		}
+		if !rule.BlockCustomResponseID.IsNull() {
+			ruleMap["block_custom_response_id"] = rule.BlockCustomResponseID.ValueString()
 		}
 		if rule.Condition != nil {
 			ruleMap["condition"] = ConditionExpressionToMapByCaller(ctx, rule.Condition, WafConditionSpec)
@@ -1206,12 +1232,20 @@ func securityMapToModelWithCtx(ctx context.Context, secRaw interface{}, transfor
 				continue
 			}
 			rule := WafRateLimitRuleModel{
-				Name:                 types.StringValue(strOrEmpty(rMap, "name")),
-				Action:               types.StringValue(strOrEmpty(rMap, "action")),
-				Enabled:              types.BoolNull(),
-				NumOfRequests:        types.Int64Null(),
-				TimeWindowSeconds:    types.Int64Null(),
-				BlockDurationSeconds: types.Int64Null(),
+				Name:                  types.StringValue(strOrEmpty(rMap, "name")),
+				Action:                types.StringValue(strOrEmpty(rMap, "action")),
+				Enabled:               types.BoolNull(),
+				NumOfRequests:         types.Int64Null(),
+				TimeWindowSeconds:     types.Int64Null(),
+				BlockDurationSeconds:  types.Int64Null(),
+				BlockCustomResponseID: types.StringNull(),
+			}
+			if rawID := rMap["block_custom_response_id"]; rawID != nil {
+				id, ok := rawID.(string)
+				if !ok || id == "" {
+					return nil, fmt.Errorf("invalid rate_limit[%d].block_custom_response_id", rlIdx)
+				}
+				rule.BlockCustomResponseID = types.StringValue(id)
 			}
 			if v, ok := rMap["enabled"].(bool); ok {
 				rule.Enabled = types.BoolValue(v)
@@ -1253,9 +1287,17 @@ func securityMapToModelWithCtx(ctx context.Context, secRaw interface{}, transfor
 				continue
 			}
 			rule := WafCustomRuleModel{
-				Name:    types.StringValue(strOrEmpty(rMap, "name")),
-				Action:  types.StringValue(strOrEmpty(rMap, "action")),
-				Enabled: types.BoolNull(),
+				Name:                  types.StringValue(strOrEmpty(rMap, "name")),
+				Action:                types.StringValue(strOrEmpty(rMap, "action")),
+				Enabled:               types.BoolNull(),
+				BlockCustomResponseID: types.StringNull(),
+			}
+			if rawID := rMap["block_custom_response_id"]; rawID != nil {
+				id, ok := rawID.(string)
+				if !ok || id == "" {
+					return nil, fmt.Errorf("invalid custom[%d].block_custom_response_id", rIdx)
+				}
+				rule.BlockCustomResponseID = types.StringValue(id)
 			}
 			if v, ok := rMap["enabled"].(bool); ok {
 				rule.Enabled = types.BoolValue(v)

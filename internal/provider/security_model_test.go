@@ -23,6 +23,62 @@ func testSecurityModelToMap(t *testing.T, ctx context.Context, sec *SecurityMode
 	return result
 }
 
+func TestRuleCustomResponseIDOptionalAndUnknown(t *testing.T) {
+	ctx := context.Background()
+	sec := &SecurityModel{
+		CustomRules: []WafCustomRuleModel{{Name: strVal("custom"), BlockCustomResponseID: types.StringNull()}},
+		RateLimit:   []WafRateLimitRuleModel{{Name: strVal("rate"), BlockCustomResponseID: types.StringNull()}},
+	}
+	wire := testSecurityModelToMap(t, ctx, sec)
+	for _, key := range []string{"custom", "rate_limit"} {
+		if _, ok := wire[key].([]interface{})[0].(map[string]interface{})["block_custom_response_id"]; ok {
+			t.Fatalf("%s: omitted reference was sent", key)
+		}
+	}
+	sec.CustomRules[0].BlockCustomResponseID = types.StringUnknown()
+	if _, err := sec.SecurityModelToMap(ctx, nil); err == nil {
+		t.Fatal("expected unknown custom rule reference error")
+	}
+	sec.CustomRules[0].BlockCustomResponseID = types.StringNull()
+	sec.RateLimit[0].BlockCustomResponseID = types.StringUnknown()
+	if _, err := sec.SecurityModelToMap(ctx, nil); err == nil {
+		t.Fatal("expected unknown rate limit reference error")
+	}
+}
+
+func TestRuleCustomResponseIDsFollowSwappedRules(t *testing.T) {
+	ctx := context.Background()
+	for _, swapped := range []bool{false, true} {
+		custom := []WafCustomRuleModel{
+			{Name: strVal("a"), Action: strVal("log"), BlockCustomResponseID: strVal("id-a")},
+			{Name: strVal("b"), Action: strVal("allow"), BlockCustomResponseID: strVal("id-b")},
+		}
+		rate := []WafRateLimitRuleModel{
+			{Name: strVal("a"), Action: strVal("log"), BlockCustomResponseID: strVal("id-a")},
+			{Name: strVal("b"), Action: strVal("challenge"), BlockCustomResponseID: strVal("id-b")},
+		}
+		if swapped {
+			custom[0], custom[1] = custom[1], custom[0]
+			rate[0], rate[1] = rate[1], rate[0]
+		}
+		wire := testSecurityModelToMap(t, ctx, &SecurityModel{CustomRules: custom, RateLimit: rate})
+		result, err := SecurityMapToModel(ctx, wire)
+		if err != nil {
+			t.Fatal(err)
+		}
+		for i := range custom {
+			if !result.CustomRules[i].Name.Equal(custom[i].Name) ||
+				!result.CustomRules[i].BlockCustomResponseID.Equal(custom[i].BlockCustomResponseID) {
+				t.Fatalf("custom rule %d lost its response after swap=%t", i, swapped)
+			}
+			if !result.RateLimit[i].Name.Equal(rate[i].Name) ||
+				!result.RateLimit[i].BlockCustomResponseID.Equal(rate[i].BlockCustomResponseID) {
+				t.Fatalf("rate limit %d lost its response after swap=%t", i, swapped)
+			}
+		}
+	}
+}
+
 func TestWafModelToMap_Basic(t *testing.T) {
 	t.Parallel()
 	ctx := context.Background()
