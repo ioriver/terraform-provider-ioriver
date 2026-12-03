@@ -1835,11 +1835,7 @@ Optional:
 - `attached_file_id` (String) Attachment UUID, typically ioriver_attached_file.example.id. Conflicts with text.
 - `headers` (Map of String) Response header names and values. Omit or set {} for no headers.
 - `text` (String) Inline response body, at most 1024 UTF-8 bytes. Conflicts with attached_file_id. Omit both for an empty body.
-
-Read-Only:
-
-- `uuid` (String) Custom response UUID, preserved by response name.
-
+- `uuid` (String) Custom response UUID.
 
 <a id="nestedatt--config--security--custom_rules"></a>
 ### Nested Schema for `config.security.custom_rules`
@@ -1852,6 +1848,7 @@ Required:
 
 Optional:
 
+- `custom_response_id` (String) UUID of a custom response defined in this service. Supported for any action; actual CDN behavior depends on the provider.
 - `enabled` (Boolean) Whether this rule is active
 - `ignore_params` (Attributes) Parameters for the 'ignore' action (required when action = ignore) (see [below for nested schema](#nestedatt--config--security--custom_rules--ignore_params))
 
@@ -1966,6 +1963,7 @@ Required:
 Optional:
 
 - `action` (String) Action when rule matches. Valid values: `block`, `log`, `challenge`, `interactive_challenge`
+- `custom_response_id` (String) UUID of a custom response defined in this service. Supported for any action; actual CDN behavior depends on the provider.
 - `enabled` (Boolean) Whether this rule is active
 
 <a id="nestedatt--config--security--rate_limit--condition"></a>

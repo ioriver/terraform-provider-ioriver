@@ -1,6 +1,10 @@
 # Minimal WAF example — enable the managed checkpoint with default settings,
 # add one custom block rule, and one rate-limit on the login endpoint.
 
+locals {
+  waf_block_response_id = "11111111-1111-4111-8111-111111111111"
+}
+
 resource "ioriver_service" "waf_simple" {
   name         = "waf-simple"
   certificates = [ioriver_certificate.cert.id]
@@ -21,6 +25,15 @@ resource "ioriver_service" "waf_simple" {
 
     security = {
       enabled = true # master WAF on/off switch
+
+      custom_responses = [
+        {
+          uuid        = local.waf_block_response_id
+          name        = "blocked"
+          status_code = 403
+          text        = "Request blocked"
+        }
+      ]
 
       # waf can be omitted entirely — the checkpoint defaults fire automatically.
       # Spell it out here only when you want non-default values.
@@ -46,9 +59,10 @@ resource "ioriver_service" "waf_simple" {
       # Rules are evaluated in order — first match wins.
       custom_rules = [
         {
-          name    = "block-admin"
-          enabled = true
-          action  = "block" # block | log | allow | bypass_managed | challenge | interactive_challenge | ignore
+          name               = "block-admin"
+          enabled            = true
+          action             = "block" # block | log | allow | bypass_managed | challenge | interactive_challenge | ignore
+          custom_response_id = local.waf_block_response_id
           condition = {
             or = [
               {
@@ -72,6 +86,7 @@ resource "ioriver_service" "waf_simple" {
           name                   = "rate-limit-login"
           enabled                = true
           action                 = "block" # block | log | challenge | interactive_challenge
+          custom_response_id     = local.waf_block_response_id
           num_of_requests        = 5
           time_window_seconds    = 10
           block_duration_seconds = 300

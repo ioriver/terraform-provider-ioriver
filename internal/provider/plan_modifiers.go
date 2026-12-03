@@ -25,14 +25,19 @@ import (
 // ---------------------------------------------------------------------------
 
 type namedListPlanModifier struct {
-	nameField     string
-	resolveNested func(ctx context.Context, planAttrs, stateAttrs map[string]attr.Value) (map[string]attr.Value, bool)
+	nameField        string
+	configurableUUID bool
+	resolveNested    func(ctx context.Context, planAttrs, stateAttrs map[string]attr.Value) (map[string]attr.Value, bool)
 }
 
 // NamedListPlanModifier returns a generic identity-aware plan modifier.
 // nameField is the attribute used as the identity key (e.g. "name", "domain").
 func NamedListPlanModifier(nameField string) planmodifier.List {
 	return namedListPlanModifier{nameField: nameField}
+}
+
+func CustomResponseListPlanModifier() planmodifier.List {
+	return namedListPlanModifier{nameField: "name", configurableUUID: true}
 }
 
 func LogDestinationListPlanModifier() planmodifier.List {
@@ -189,6 +194,7 @@ func (m namedListPlanModifier) PlanModifyList(ctx context.Context, req planmodif
 	// swap+edit at index i can't be confused by UseStateForUnknown having
 	// positionally copied another item's uuid onto planAttrs.
 	configNameAt := make(map[int]string)
+	configUUIDAt := make(map[int]types.String)
 	if !req.ConfigValue.IsNull() && !req.ConfigValue.IsUnknown() {
 		for i, elem := range req.ConfigValue.Elements() {
 			obj, ok := elem.(types.Object)
@@ -197,6 +203,11 @@ func (m namedListPlanModifier) PlanModifyList(ctx context.Context, req planmodif
 			}
 			if n, ok := obj.Attributes()[m.nameField].(types.String); ok && !n.IsNull() && !n.IsUnknown() {
 				configNameAt[i] = n.ValueString()
+			}
+			if m.configurableUUID {
+				if u, ok := obj.Attributes()["uuid"].(types.String); ok && !u.IsNull() {
+					configUUIDAt[i] = u
+				}
 			}
 		}
 	}
@@ -246,6 +257,14 @@ func (m namedListPlanModifier) PlanModifyList(ctx context.Context, req planmodif
 	// changes on any item. If values also changed, fall through to the normal
 	// path so Terraform sees the diff at the correct config-order positions.
 	isPureReorder := len(planNames) == len(stateOrder)
+	if m.configurableUUID {
+		for _, id := range configUUIDAt {
+			if id.IsUnknown() {
+				isPureReorder = false
+				break
+			}
+		}
+	}
 	if isPureReorder {
 		for _, name := range stateOrder {
 			if _, ok := planNames[name]; !ok {
@@ -346,6 +365,10 @@ func (m namedListPlanModifier) PlanModifyList(ctx context.Context, req planmodif
 			// Explicitly reset uuid to unknown so the backend assigns a fresh one.
 			newAttrs := shallowCopyAttrMap(planAttrs)
 			if _, hasUUID := newAttrs["uuid"]; hasUUID {
+				if _, configured := configUUIDAt[i]; configured {
+					newElems[i] = elem
+					continue
+				}
 				newAttrs["uuid"] = types.StringUnknown()
 				newObj, diags := types.ObjectValue(obj.AttributeTypes(ctx), newAttrs)
 				if !diags.HasError() {
@@ -359,7 +382,10 @@ func (m namedListPlanModifier) PlanModifyList(ctx context.Context, req planmodif
 		}
 
 		newAttrs := shallowCopyAttrMap(planAttrs)
-		changed := bindStringFromState(newAttrs, stateAttrs, "uuid")
+		changed := false
+		if _, configured := configUUIDAt[i]; !configured {
+			changed = bindStringFromState(newAttrs, stateAttrs, "uuid")
+		}
 		// Only fill the identity key when the plan value is unknown (dynamic
 		// HCL reference) — never overwrite a user-provided rename.
 		if resolveUnknownString(newAttrs, stateAttrs, m.nameField) {

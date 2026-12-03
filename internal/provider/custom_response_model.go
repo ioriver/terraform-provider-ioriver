@@ -67,7 +67,11 @@ func CustomResponseAttrTypes() map[string]attr.Type {
 func CustomResponseAttributes() map[string]schema.Attribute {
 	return map[string]schema.Attribute{
 		"uuid": schema.StringAttribute{
-			Computed: true, MarkdownDescription: "Custom response UUID, preserved by response name.",
+			Optional: true, Computed: true,
+			MarkdownDescription: "Custom response UUID.",
+			Validators: []validator.String{
+				UUIDValidator(),
+			},
 		},
 		"name": schema.StringAttribute{
 			Required: true, MarkdownDescription: "Unique custom response name within this service.",
