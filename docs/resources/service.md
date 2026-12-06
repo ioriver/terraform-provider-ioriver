@@ -1837,6 +1837,7 @@ Optional:
 - `text` (String) Inline response body, at most 1024 UTF-8 bytes. Conflicts with attached_file_id. Omit both for an empty body.
 - `uuid` (String) Custom response UUID.
 
+
 <a id="nestedatt--config--security--custom_rules"></a>
 ### Nested Schema for `config.security.custom_rules`
 
