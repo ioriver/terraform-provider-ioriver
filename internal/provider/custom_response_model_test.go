@@ -26,6 +26,7 @@ func customResponseRuleConfig(name, certID, id string, referenced bool) string {
 	return fmt.Sprintf(`
 resource "ioriver_service" "%s" {
   name = "%s"
+  description = "Custom response rule references test"
   certificates = [%q]
   config = {
     security = {
@@ -134,6 +135,9 @@ func TestCustomResponseRuleTerraformCreatePayload(t *testing.T) {
 	})
 	select {
 	case payload := <-captured:
+		if got := payload["description"]; got != "Custom response rule references test" {
+			t.Fatalf("service description = %v", got)
+		}
 		config := payload["service_config"].(map[string]interface{})
 		response := config["custom_responses"].([]interface{})[0].(map[string]interface{})
 		if response["uuid"] != responseID {
