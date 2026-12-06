@@ -3,17 +3,26 @@ package provider
 import (
 	"context"
 	"fmt"
+	"regexp"
 	"sort"
 
 	"github.com/google/uuid"
+	"github.com/hashicorp/terraform-plugin-framework-validators/stringvalidator"
 	"github.com/hashicorp/terraform-plugin-framework/attr"
 	"github.com/hashicorp/terraform-plugin-framework/diag"
+	"github.com/hashicorp/terraform-plugin-framework/schema/validator"
 	"github.com/hashicorp/terraform-plugin-framework/types"
 )
+
+var canonicalUUIDPattern = regexp.MustCompile(`^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$`)
 
 func GenerateUUID() string {
 	uuid := uuid.New()
 	return uuid.String()
+}
+
+func UUIDValidator() validator.String {
+	return stringvalidator.RegexMatches(canonicalUUIDPattern, "must be a lowercase canonical UUID")
 }
 
 // ListElementsAsDiags decodes a Terraform list value into a typed Go slice and
