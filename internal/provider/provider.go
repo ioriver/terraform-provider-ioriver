@@ -4,6 +4,7 @@ import (
 	"context"
 	"fmt"
 	"os"
+	"strings"
 
 	"github.com/hashicorp/terraform-plugin-framework/datasource"
 	"github.com/hashicorp/terraform-plugin-framework/provider"
@@ -81,6 +82,7 @@ func (p *IORiverProvider) Configure(ctx context.Context, req provider.ConfigureR
 	client := ioriver.NewClient(apiToken)
 	client.EndpointUrl = endpoint
 	client.TerraformVersion = p.version
+	client.UserAgent = "IO River Terraform provider v" + strings.TrimPrefix(p.version, "v")
 	resp.DataSourceData = client
 	resp.ResourceData = client
 }
