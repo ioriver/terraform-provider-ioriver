@@ -88,69 +88,11 @@ func DomainListPlanModifier() planmodifier.List {
 }
 
 // OriginSetListPlanModifier returns the identity-aware plan modifier for
-// origin_sets. It uses "name" as the identity key and resolves UUIDs of the
-// nested origins list positionally (origins have no name field).
+// origin_sets. It uses "name" as the identity key.
 func OriginSetListPlanModifier() planmodifier.List {
 	return namedListPlanModifier{
-		nameField:     "name",
-		resolveNested: resolveOriginSetOrigins,
+		nameField: "name",
 	}
-}
-
-// resolveOriginSetOrigins is the resolveNested hook for the origin_sets list.
-// Each origin inside a set has a computed uuid but no name, so we resolve the
-// UUIDs positionally — the i-th plan origin gets the uuid from the i-th state
-// origin (same host → same position → same uuid).
-func resolveOriginSetOrigins(ctx context.Context, planAttrs, stateAttrs map[string]attr.Value) (map[string]attr.Value, bool) {
-	planOrigins, ok1 := planAttrs["origins"].(types.List)
-	stateOrigins, ok2 := stateAttrs["origins"].(types.List)
-	if !ok1 || !ok2 {
-		return planAttrs, false
-	}
-
-	planElems := planOrigins.Elements()
-	stateElems := stateOrigins.Elements()
-
-	newElems := make([]attr.Value, len(planElems))
-	anyChanged := false
-
-	for i, elem := range planElems {
-		if i >= len(stateElems) {
-			newElems[i] = elem
-			continue
-		}
-		planObj, ok := elem.(types.Object)
-		if !ok {
-			newElems[i] = elem
-			continue
-		}
-		stateObj, ok := stateElems[i].(types.Object)
-		if !ok {
-			newElems[i] = elem
-			continue
-		}
-		newAttrs := shallowCopyAttrMap(planObj.Attributes())
-		if resolveUnknownString(newAttrs, stateObj.Attributes(), "uuid") {
-			newObj, diags := types.ObjectValue(planObj.AttributeTypes(ctx), newAttrs)
-			if !diags.HasError() {
-				newElems[i] = newObj
-				anyChanged = true
-				continue
-			}
-		}
-		newElems[i] = elem
-	}
-
-	if !anyChanged {
-		return planAttrs, false
-	}
-	newList, diags := types.ListValue(planOrigins.ElementType(ctx), newElems)
-	if diags.HasError() {
-		return planAttrs, false
-	}
-	out := shallowCopyAttrMap(planAttrs)
-	out["origins"] = newList
-	return out, true
 }
 
 func (m namedListPlanModifier) Description(_ context.Context) string {

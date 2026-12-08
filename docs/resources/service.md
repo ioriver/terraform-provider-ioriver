@@ -432,6 +432,7 @@ Optional:
 - `domains` (Attributes List) Domain configuration (see [below for nested schema](#nestedatt--config--domains))
 - `geo_fencing` (Attributes) Geo-fencing configuration — restrict access by viewer country (allow-list or deny-list). Block is fully optional; omit it to apply no restriction. When present, `mode` is required and `countries` defaults to `[]`. (see [below for nested schema](#nestedatt--config--geo_fencing))
 - `log_destinations` (Attributes List) Log destination configuration (see [below for nested schema](#nestedatt--config--log_destinations))
+- `origin_probes` (Attributes List) Health probes referenced by origin sets (see [below for nested schema](#nestedatt--config--origin_probes))
 - `origin_sets` (Attributes List) Origin set configuration (see [below for nested schema](#nestedatt--config--origin_sets))
 - `origins` (Attributes List) Origin configuration (see [below for nested schema](#nestedatt--config--origins))
 - `protocol` (Attributes) Protocol configuration (see [below for nested schema](#nestedatt--config--protocol))
@@ -1586,96 +1587,48 @@ Required:
 
 
 
+<a id="nestedatt--config--origin_probes"></a>
+### Nested Schema for `config.origin_probes`
+
+Required:
+
+- `name` (String) Origin probe name
+- `path` (String) HTTP path requested by the probe
+
+Optional:
+
+- `expected_status_codes` (Set of Number)
+- `host_header_override` (String) Host header sent by the probe
+- `interval_seconds` (Number)
+- `method` (String)
+- `num_failures_to_failover` (Number)
+- `num_successes_to_recover` (Number)
+- `timeout_ms` (Number)
+
+Read-Only:
+
+- `uuid` (String) Origin probe UUID
+
+
 <a id="nestedatt--config--origin_sets"></a>
 ### Nested Schema for `config.origin_sets`
 
 Required:
 
 - `name` (String) Origin set name (referenced by domain mappings)
-- `origins` (Attributes List) Exactly two origins: index 0 = primary, index 1 = failover (see [below for nested schema](#nestedatt--config--origin_sets--origins))
+- `origins` (List of String) Exactly two origin names: index 0 = primary, index 1 = failover
 
 Optional:
 
+- `failover_on_probe_error` (Boolean) Fail over when the configured health probe reports an error
+- `failover_on_traffic_errors` (Boolean) Fail over when the primary origin reports traffic errors
 - `failover_response_codes` (List of Number) HTTP response codes from the primary origin that trigger failover to the secondary.
   - Defaults to [500, 502, 503, 504].
-- `shield` (Attributes) Origin shield shared by all origins in the set.
-  - Collapses requests at a chosen PoP before hitting the origin. (see [below for nested schema](#nestedatt--config--origin_sets--shield))
+- `probe` (String) Name of the origin probe used for probe-based failover
 
 Read-Only:
 
 - `uuid` (String) Origin set UUID (managed by system)
-
-<a id="nestedatt--config--origin_sets--origins"></a>
-### Nested Schema for `config.origin_sets.origins`
-
-Optional:
-
-- `custom_origin` (Attributes) Custom origin configuration (HTTP/HTTPS server) (see [below for nested schema](#nestedatt--config--origin_sets--origins--custom_origin))
-- `path` (String) Path prefix for origin requests
-- `s3_origin` (Attributes) S3 bucket origin configuration (see [below for nested schema](#nestedatt--config--origin_sets--origins--s3_origin))
-- `sni_hostname` (String) SNI hostname for TLS connection
-- `timeout_ms` (Number) Timeout in milliseconds for origin requests
-- `verify_ssl` (Boolean) Verify SSL certificate when connecting to origin
-
-Read-Only:
-
-- `uuid` (String) Origin UUID (managed by system)
-
-<a id="nestedatt--config--origin_sets--origins--custom_origin"></a>
-### Nested Schema for `config.origin_sets.origins.custom_origin`
-
-Required:
-
-- `host` (String) Origin hostname or IP address
-
-Optional:
-
-- `custom_http_port` (Number) Custom HTTP port (defaults to 80)
-- `custom_https_port` (Number) Custom HTTPS port (defaults to 443)
-- `enable_mtls` (Boolean) Enable mutual TLS authentication when connecting to this origin
-- `mtls_certificate_id` (String) ID of a SELF_MANAGED certificate used for mutual TLS to this origin
-- `protocol` (String) Protocol to use when connecting to origin. Valid values: `http`, `https`, `http_and_https`
-
-
-<a id="nestedatt--config--origin_sets--origins--s3_origin"></a>
-### Nested Schema for `config.origin_sets.origins.s3_origin`
-
-Required:
-
-- `host` (String) S3 bucket hostname
-
-Optional:
-
-- `credentials_version` (Number) Increment this value to trigger a credentials update. Credentials are only sent to the backend when this value changes. After import, set this to any value alongside credentials to push them. (Allowed to set only if is_private = true)
-- `is_private` (Boolean) Is this a private S3 bucket
-- `is_static_website` (Boolean) Is this an S3 static website
-- `s3_aws_key` (String, Sensitive, [Write-only](https://developer.hashicorp.com/terraform/language/resources/ephemeral#write-only-arguments)) AWS access key ID (allowed to set only if is_private = true; write-only, never stored in state)
-- `s3_aws_region` (String) AWS region (allowed to set only if is_private = true)
-- `s3_aws_secret` (String, Sensitive, [Write-only](https://developer.hashicorp.com/terraform/language/resources/ephemeral#write-only-arguments)) AWS secret access key (allowed to set only if is_private = true; write-only, never stored in state)
-- `s3_bucket_name` (String) S3 bucket name (allowed to set only if is_private = true)
-
-
-
-<a id="nestedatt--config--origin_sets--shield"></a>
-### Nested Schema for `config.origin_sets.shield`
-
-Required:
-
-- `location` (Attributes) Geographic location of the origin shield (see [below for nested schema](#nestedatt--config--origin_sets--shield--location))
-- `providers` (Set of String) Set of CDN provider names to enable origin shield for (e.g. ["fastly", "cloudflare"])
-
-<a id="nestedatt--config--origin_sets--shield--location"></a>
-### Nested Schema for `config.origin_sets.shield.location`
-
-Required:
-
-- `country` (String) Country code where the shield is located (e.g. "US")
-
-Optional:
-
-- `subdivision` (String) Subdivision/state code (required when country is "US", e.g. "TX")
-
-
 
 
 <a id="nestedatt--config--origins"></a>
@@ -1688,6 +1641,7 @@ Required:
 Optional:
 
 - `custom_origin` (Attributes) Custom origin configuration (HTTP/HTTPS server) (see [below for nested schema](#nestedatt--config--origins--custom_origin))
+- `disabled` (Boolean) Whether this origin is disabled
 - `path` (String) Path prefix for origin requests
 - `s3_origin` (Attributes) S3 bucket origin configuration (see [below for nested schema](#nestedatt--config--origins--s3_origin))
 - `shield` (Attributes) Origin shield configuration.

@@ -39,12 +39,14 @@ const (
 )
 
 type ServiceTransformContext struct {
-	OriginNamesToUUIDs    map[string]string `json:"origin_names_to_uuids"`
-	DesiredOriginOrder    []string          `json:"desired_origin_order"`
-	LogDestNamesToUUIDs   map[string]string `json:"log_dest_names_to_uuids"`
-	DesiredLogDestOrder   []string          `json:"desired_log_dest_order"`
-	DesiredDomainOrder    []string          `json:"desired_domain_order"`
-	DesiredOriginSetOrder []string          `json:"desired_origin_set_order"`
+	OriginNamesToUUIDs      map[string]string `json:"origin_names_to_uuids"`
+	DesiredOriginOrder      []string          `json:"desired_origin_order"`
+	OriginProbeNamesToUUIDs map[string]string `json:"origin_probe_names_to_uuids"`
+	DesiredOriginProbeOrder []string          `json:"desired_origin_probe_order"`
+	LogDestNamesToUUIDs     map[string]string `json:"log_dest_names_to_uuids"`
+	DesiredLogDestOrder     []string          `json:"desired_log_dest_order"`
+	DesiredDomainOrder      []string          `json:"desired_domain_order"`
+	DesiredOriginSetOrder   []string          `json:"desired_origin_set_order"`
 	// DesiredMappingOrder tracks the HCL order of mappings per domain (keyed by domain name).
 	DesiredMappingOrder map[string][]string `json:"desired_mapping_order"`
 	// SecurityConfigured is true when the user explicitly set the security block.
@@ -56,6 +58,7 @@ type ServiceTransformContext struct {
 	// instead of null when the API sends back nothing, preserving plan consistency.
 	OriginsExplicitlySet         bool `json:"origins_explicitly_set"`
 	OriginSetsExplicitlySet      bool `json:"origin_sets_explicitly_set"`
+	OriginProbesExplicitlySet    bool `json:"origin_probes_explicitly_set"`
 	LogDestinationsExplicitlySet bool `json:"log_destinations_explicitly_set"`
 }
 
@@ -769,27 +772,17 @@ func (r *ServiceResource) ValidateConfig(ctx context.Context, req resource.Valid
 				}
 			}
 
-			// Validate S3 private-only fields when is_private is false.
+			// Origin-specific cross-field validation is owned by OriginModel.
 			for i, o := range origins {
-				if field, message := validateCustomOriginMTLS(o.CustomOrigin); field != "" {
-					resp.Diagnostics.AddAttributeError(
-						path.Root("config").AtName("origins").AtListIndex(i).AtName("custom_origin").AtName(field),
-						"Invalid origin mTLS configuration",
-						message,
-					)
-				}
-				if o.S3Origin == nil {
-					continue
-				}
 				originName := o.Name.ValueString()
 				if originName == "" {
 					originName = "<unnamed>"
 				}
-				if err := validatePrivateS3OriginNegativeFields(&o, originName); err != nil {
+				for _, msg := range ValidateOriginModel(o, originName) {
 					resp.Diagnostics.AddAttributeError(
-						path.Root("config").AtName("origins").AtListIndex(i).AtName("s3_origin"),
-						"Invalid private S3 origin configuration",
-						err.Error(),
+						path.Root("config").AtName("origins").AtListIndex(i),
+						"Invalid origin",
+						msg,
 					)
 				}
 			}
@@ -834,33 +827,40 @@ func (r *ServiceResource) ValidateConfig(ctx context.Context, req resource.Valid
 		}
 	}
 
-	// --- origin_sets: each set must have at least 2 origins ---
-	if !data.Config.OriginSets.IsNull() && !data.Config.OriginSets.IsUnknown() {
-		originSets, osDiags := ListElementsAsDiags[OriginSetModel](ctx, data.Config.OriginSets)
-		resp.Diagnostics.Append(osDiags...)
-		if resp.Diagnostics.HasError() {
-			return
-		}
+	var probes []OriginProbeModel
+	if !data.Config.OriginProbes.IsNull() && !data.Config.OriginProbes.IsUnknown() {
+		decoded, diags := ListElementsAsDiags[OriginProbeModel](ctx, data.Config.OriginProbes)
+		resp.Diagnostics.Append(diags...)
+		probes = decoded
+	}
+	probeNames, probeErrors := ValidateOriginProbesModel(probes)
+	for _, msg := range probeErrors {
+		resp.Diagnostics.AddAttributeError(
+			path.Root("config").AtName("origin_probes"),
+			"Invalid origin probe",
+			msg,
+		)
+	}
 
-		for i, os := range originSets {
-			if len(os.Origins) < 2 {
-				resp.Diagnostics.AddAttributeError(
-					path.Root("config").AtName("origin_sets").AtListIndex(i).AtName("origins"),
-					"Origin set requires at least 2 origins",
-					fmt.Sprintf("origin_sets[%d] (%q) must have at least 2 origins for failover, but has %d.",
-						i, os.Name.ValueString(), len(os.Origins)),
-				)
-			}
-			for j, origin := range os.Origins {
-				if field, message := validateCustomOriginMTLS(origin.CustomOrigin); field != "" {
-					resp.Diagnostics.AddAttributeError(
-						path.Root("config").AtName("origin_sets").AtListIndex(i).AtName("origins").AtListIndex(j).AtName("custom_origin").AtName(field),
-						"Invalid origin mTLS configuration",
-						message,
-					)
-				}
-			}
-		}
+	var topOrigins []OriginModel
+	if !data.Config.Origins.IsNull() && !data.Config.Origins.IsUnknown() {
+		decoded, diags := ListElementsAsDiags[OriginModel](ctx, data.Config.Origins)
+		resp.Diagnostics.Append(diags...)
+		topOrigins = decoded
+	}
+
+	var originSets []OriginSetModel
+	if !data.Config.OriginSets.IsNull() && !data.Config.OriginSets.IsUnknown() {
+		decoded, diags := ListElementsAsDiags[OriginSetModel](ctx, data.Config.OriginSets)
+		resp.Diagnostics.Append(diags...)
+		originSets = decoded
+	}
+	for _, msg := range ValidateOriginSetsModel(ctx, originSets, topOrigins, probeNames) {
+		resp.Diagnostics.AddAttributeError(
+			path.Root("config").AtName("origin_sets"),
+			"Invalid origin set",
+			msg,
+		)
 	}
 
 	// --- stream_logs.log_destination must reference a known log destination name ---
