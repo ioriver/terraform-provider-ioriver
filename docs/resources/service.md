@@ -1641,7 +1641,7 @@ Required:
 Optional:
 
 - `custom_origin` (Attributes) Custom origin configuration (HTTP/HTTPS server) (see [below for nested schema](#nestedatt--config--origins--custom_origin))
-- `disabled` (Boolean) Whether this origin is disabled
+- `disabled` (Boolean) Whether this origin is disabled. Defaults to false.
 - `path` (String) Path prefix for origin requests
 - `s3_origin` (Attributes) S3 bucket origin configuration (see [below for nested schema](#nestedatt--config--origins--s3_origin))
 - `shield` (Attributes) Origin shield configuration.
