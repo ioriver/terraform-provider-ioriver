@@ -179,8 +179,7 @@ func (r *ServiceResource) Configure(ctx context.Context, req resource.ConfigureR
 	r.client = client
 }
 
-// ModifyPlan checks origin and log destination credentials from raw config,
-// allowing unknown write-only values until apply.
+// ModifyPlan validates credentials and adjusts plans for server-generated values.
 func (r *ServiceResource) ModifyPlan(ctx context.Context, req resource.ModifyPlanRequest, resp *resource.ModifyPlanResponse) {
 	// Destroy plan: nothing to validate.
 	if req.Plan.Raw.IsNull() {
@@ -225,6 +224,7 @@ func (r *ServiceResource) ModifyPlan(ctx context.Context, req resource.ModifyPla
 	if err := validateUpdateLogDestinationCredentials(&configData, &stateData, true); err != nil {
 		resp.Diagnostics.AddError("Invalid log destination credentials for update", err.Error())
 	}
+	planBotManagementWebKey(ctx, req, resp)
 }
 
 // Create Service resource

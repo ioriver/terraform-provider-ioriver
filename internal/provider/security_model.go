@@ -10,6 +10,8 @@ import (
 	"github.com/hashicorp/terraform-plugin-framework-validators/listvalidator"
 	"github.com/hashicorp/terraform-plugin-framework-validators/stringvalidator"
 	"github.com/hashicorp/terraform-plugin-framework/attr"
+	"github.com/hashicorp/terraform-plugin-framework/path"
+	"github.com/hashicorp/terraform-plugin-framework/resource"
 	"github.com/hashicorp/terraform-plugin-framework/resource/schema"
 	"github.com/hashicorp/terraform-plugin-framework/resource/schema/booldefault"
 	"github.com/hashicorp/terraform-plugin-framework/resource/schema/float64default"
@@ -1075,6 +1077,35 @@ func SecurityAttributes() map[string]schema.Attribute {
 			Default:             objectdefault.StaticValue(defaultSecurityLogsShippingValue),
 			Attributes:          SecurityLogsShippingAttributes(),
 		},
+	}
+}
+
+func planBotManagementWebKey(ctx context.Context, req resource.ModifyPlanRequest, resp *resource.ModifyPlanResponse) {
+	if resp.Diagnostics.HasError() || req.Plan.Raw.Equal(req.State.Raw) {
+		return
+	}
+
+	securityPath := path.Root("config").AtName("security")
+	var security types.Object
+	resp.Diagnostics.Append(req.Plan.GetAttribute(ctx, securityPath, &security)...)
+	if resp.Diagnostics.HasError() || security.IsNull() || security.IsUnknown() {
+		return
+	}
+	enabled := security.Attributes()["enabled"].(types.Bool)
+	botManagement := security.Attributes()["bot_management"].(types.Object)
+	if (!enabled.IsUnknown() && (enabled.IsNull() || !enabled.ValueBool())) ||
+		botManagement.IsNull() || botManagement.IsUnknown() {
+		return
+	}
+
+	keyPath := securityPath.AtName("bot_management").AtName("web_key")
+	var previousKey types.String
+	resp.Diagnostics.Append(req.State.GetAttribute(ctx, keyPath, &previousKey)...)
+	if resp.Diagnostics.HasError() {
+		return
+	}
+	if previousKey.IsNull() || previousKey.IsUnknown() || previousKey.ValueString() == "" {
+		resp.Diagnostics.Append(resp.Plan.SetAttribute(ctx, keyPath, types.StringUnknown())...)
 	}
 }
 

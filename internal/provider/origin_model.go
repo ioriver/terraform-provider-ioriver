@@ -318,9 +318,10 @@ func OriginAttributes() map[string]schema.Attribute {
 		Required:            true,
 	}
 	attrs["disabled"] = schema.BoolAttribute{
-		MarkdownDescription: "Whether this origin is disabled",
+		MarkdownDescription: "Whether this origin is disabled. Defaults to false.",
 		Optional:            true,
 		Computed:            true,
+		Default:             booldefault.StaticBool(false),
 	}
 	attrs["shield"] = schema.SingleNestedAttribute{
 		MarkdownDescription: "Origin shield configuration.\n" +

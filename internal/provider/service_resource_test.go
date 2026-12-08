@@ -10,9 +10,13 @@ import (
 	"os"
 	"regexp"
 	"strings"
+	"sync"
 	"testing"
 
+	"github.com/hashicorp/terraform-plugin-framework/path"
 	frameworkresource "github.com/hashicorp/terraform-plugin-framework/resource"
+	"github.com/hashicorp/terraform-plugin-framework/tfsdk"
+	"github.com/hashicorp/terraform-plugin-framework/types"
 	"github.com/hashicorp/terraform-plugin-log/tfsdklog"
 	"github.com/hashicorp/terraform-plugin-testing/helper/resource"
 	"github.com/hashicorp/terraform-plugin-testing/terraform"
@@ -22,8 +26,83 @@ import (
 
 var serviceResourceType string = "ioriver_service"
 
-<<<<<<< Updated upstream
-=======
+func TestServiceOriginDisabledPlanIsStable(t *testing.T) {
+	for _, tc := range []struct {
+		name     string
+		setting  string
+		disabled string
+	}{
+		{name: "omitted", disabled: "false"},
+		{name: "enabled", setting: "disabled = false,", disabled: "false"},
+		{name: "disabled", setting: "disabled = true,", disabled: "true"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			const serviceID = "00000000-0000-4000-8000-000000000001"
+			const certID = "00000000-0000-4000-8000-000000000002"
+			var mu sync.Mutex
+			var config map[string]interface{}
+			server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+				mu.Lock()
+				defer mu.Unlock()
+				w.Header().Set("Content-Type", "application/json")
+				switch {
+				case r.Method == http.MethodPost && r.URL.Path == "/v1/services/create_from_service_config/":
+					var body struct {
+						Config map[string]interface{} `json:"service_config"`
+					}
+					if err := json.NewDecoder(r.Body).Decode(&body); err != nil {
+						http.Error(w, err.Error(), http.StatusBadRequest)
+						return
+					}
+					config = body.Config
+					config["uuid"] = serviceID
+					config["service_uid"] = "test-service"
+					config["bot_management"] = map[string]interface{}{
+						"web_key": "", "challenge_threshold": 0.5, "action_token_threshold": 0.5,
+					}
+					origins := config["origins"].([]interface{})
+					origin := origins[0].(map[string]interface{})
+					if _, ok := origin["disabled"]; !ok {
+						origin["disabled"] = false
+					}
+					if waf, ok := config["waf"].(map[string]interface{}); ok {
+						waf["logs_shipping"] = map[string]interface{}{}
+					}
+					_ = json.NewEncoder(w).Encode(map[string]interface{}{"id": serviceID, "name": "test", "description": "test"})
+				case r.Method == http.MethodGet && r.URL.Path == "/v1/services/"+serviceID+"/":
+					_ = json.NewEncoder(w).Encode(map[string]interface{}{"id": serviceID, "name": "test", "description": "test"})
+				case r.Method == http.MethodGet && r.URL.Path == "/v1/services/"+serviceID+"/current_service_config/":
+					_ = json.NewEncoder(w).Encode(map[string]interface{}{"config_json": config})
+				case r.Method == http.MethodGet && r.URL.Path == "/v1/services/"+serviceID+"/certificates/":
+					_ = json.NewEncoder(w).Encode([]map[string]string{{"certificate": certID}})
+				case r.Method == http.MethodDelete && r.URL.Path == "/v1/services/"+serviceID+"/":
+					w.WriteHeader(http.StatusNoContent)
+				default:
+					http.Error(w, "unexpected request", http.StatusBadRequest)
+				}
+			}))
+			defer server.Close()
+			configHCL := fmt.Sprintf(`
+provider "ioriver" { endpoint = %q }
+resource "ioriver_service" "test" {
+  name = "test"
+  description = "test"
+  certificates = [%q]
+  config = {
+    origins = [{ name = "origin", %s custom_origin = { host = "example.com", protocol = "https" } }]
+  }
+}`, server.URL+"/", certID, tc.setting)
+			resource.UnitTest(t, resource.TestCase{
+				ProtoV6ProviderFactories: testAccProtoV6ProviderFactories,
+				Steps: []resource.TestStep{{
+					Config: configHCL,
+					Check:  resource.TestCheckResourceAttr("ioriver_service.test", "config.origins.0.disabled", tc.disabled),
+				}},
+			})
+		})
+	}
+}
+
 func TestServiceBotManagementWebKeyPlan(t *testing.T) {
 	ctx := context.Background()
 	r := &ServiceResource{}
@@ -142,10 +221,7 @@ resource "ioriver_service" "%s" {
 `, name, name, certID, domain, enabled)
 	}
 	resource.Test(t, resource.TestCase{
-		PreCheck: func() {
-			testAccPreCheckV2(t)
-			testAccPreEnvVariable(t, APIEndpointEnvVar)
-		},
+		PreCheck:                 func() { testAccPreCheckV2(t) },
 		ProtoV6ProviderFactories: testAccProtoV6ProviderFactories,
 		CheckDestroy: func(s *terraform.State) error {
 			return testAccCheckResourceDestroy[ServiceWithConfig](s, testedObj, serviceResourceType)
@@ -170,7 +246,6 @@ resource "ioriver_service" "%s" {
 	})
 }
 
->>>>>>> Stashed changes
 func TestServiceConditionScalarValueShapeOutboundNulls(t *testing.T) {
 	captured := make(chan map[string]interface{}, 1)
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, request *http.Request) {
@@ -1500,7 +1575,7 @@ resource "ioriver_service" "%s" {
     ]
   }
 }`, rndName, rndName, certId),
-				ExpectError: regexp.MustCompile(`Origin set requires exactly 2 origins`),
+				ExpectError: regexp.MustCompile(`must have exactly 2 origins for failover`),
 			},
 		},
 	})
