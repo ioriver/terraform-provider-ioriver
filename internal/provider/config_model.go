@@ -24,6 +24,7 @@ type ServiceConfigModel struct {
 	Domains         types.List   `tfsdk:"domains" json:"domains,omitempty"`
 	Origins         types.List   `tfsdk:"origins"`
 	OriginSets      types.List   `tfsdk:"origin_sets" json:"origin_sets,omitempty"`
+	OriginProbes    types.List   `tfsdk:"origin_probes" json:"origin_probes,omitempty"`
 	Behaviors       types.Object `tfsdk:"behaviors"`
 	LogDestinations types.List   `tfsdk:"log_destinations" json:"log_destinations,omitempty"`
 	Compute         types.Object `tfsdk:"compute" json:"compute,omitempty"`
@@ -40,6 +41,7 @@ func ConfigAttrTypes() map[string]attr.Type {
 		"domains":          types.ListType{ElemType: types.ObjectType{AttrTypes: DomainAttrTypes()}},
 		"origins":          types.ListType{ElemType: types.ObjectType{AttrTypes: GetOriginAttrTypes()}},
 		"origin_sets":      types.ListType{ElemType: types.ObjectType{AttrTypes: OriginSetAttrTypes()}},
+		"origin_probes":    types.ListType{ElemType: types.ObjectType{AttrTypes: OriginProbeAttrTypes()}},
 		"behaviors":        types.ObjectType{AttrTypes: BehaviorsBlockAttrTypes()},
 		"log_destinations": types.ListType{ElemType: types.ObjectType{AttrTypes: LogDestinationAttrTypes()}},
 		"security":         types.ObjectType{AttrTypes: SecurityAttrTypes()},
@@ -127,6 +129,16 @@ func ConfigAttributes() map[string]schema.Attribute {
 			},
 			NestedObject: schema.NestedAttributeObject{
 				Attributes: OriginSetAttributes(),
+			},
+		},
+		"origin_probes": schema.ListNestedAttribute{
+			MarkdownDescription: "Health probes referenced by origin sets",
+			Optional:            true,
+			PlanModifiers: []planmodifier.List{
+				NamedListPlanModifier("name"),
+			},
+			NestedObject: schema.NestedAttributeObject{
+				Attributes: OriginProbeAttributes(),
 			},
 		},
 		"behaviors": schema.SingleNestedAttribute{
@@ -267,8 +279,23 @@ func (c *ServiceConfigModel) ModelToMap(ctx context.Context, updateTransformCtx 
 	if updateTransformCtx != nil {
 		updateTransformCtx.OriginsExplicitlySet = !c.Origins.IsNull()
 		updateTransformCtx.OriginSetsExplicitlySet = !c.OriginSets.IsNull()
+		updateTransformCtx.OriginProbesExplicitlySet = !c.OriginProbes.IsNull()
 		updateTransformCtx.LogDestinationsExplicitlySet = !c.LogDestinations.IsNull()
 	}
+
+	originProbeModels := []OriginProbeModel{}
+	if !c.OriginProbes.IsNull() && !c.OriginProbes.IsUnknown() {
+		var err error
+		originProbeModels, err = ListElementsAs[OriginProbeModel](ctx, c.OriginProbes)
+		if err != nil {
+			return nil, fmt.Errorf("failed to decode origin_probes: %w", err)
+		}
+	}
+	originProbesArray, err := OriginProbesToMap(ctx, &originProbeModels, updateTransformCtx)
+	if err != nil {
+		return nil, err
+	}
+	configMap["origin_probes"] = originProbesArray
 
 	// Convert Origins and add UUID to each
 	var originsSlice *[]OriginModel
@@ -404,9 +431,12 @@ func ServiceConfigMapToModel(
 	}
 
 	config := &ServiceConfigModel{
-		Protocol:   types.ObjectNull(ProtocolAttrTypes()),
-		GeoFencing: types.ObjectNull(GeoFencingAttrTypes()),
-		Compute:    types.ObjectNull(ComputeAttrTypes()),
+		Protocol:     types.ObjectNull(ProtocolAttrTypes()),
+		GeoFencing:   types.ObjectNull(GeoFencingAttrTypes()),
+		Compute:      types.ObjectNull(ComputeAttrTypes()),
+		Origins:      types.ListNull(types.ObjectType{AttrTypes: GetOriginAttrTypes()}),
+		OriginSets:   types.ListNull(types.ObjectType{AttrTypes: OriginSetAttrTypes()}),
+		OriginProbes: types.ListNull(types.ObjectType{AttrTypes: OriginProbeAttrTypes()}),
 	}
 
 	// Convert computed string fields
@@ -467,6 +497,24 @@ func ServiceConfigMapToModel(
 		} else {
 			config.Origins = types.ListNull(types.ObjectType{AttrTypes: GetOriginAttrTypes()})
 		}
+	}
+
+	originProbesRaw, _ := configMap["origin_probes"].([]interface{})
+	if len(originProbesRaw) > 0 {
+		originProbeModels, err := OriginProbesFromMap(ctx, originProbesRaw, updateTransformCtx)
+		if err != nil {
+			return nil, fmt.Errorf("failed to convert origin_probes: %w", err)
+		}
+		originProbesList, err := ListObjectValueFrom(ctx, OriginProbeAttrTypes(), originProbeModels)
+		if err != nil {
+			return nil, fmt.Errorf("failed to build origin_probes list: %w", err)
+		}
+		config.OriginProbes = originProbesList
+	} else if updateTransformCtx != nil && updateTransformCtx.OriginProbesExplicitlySet {
+		emptyList, _ := ListObjectValueFrom(ctx, OriginProbeAttrTypes(), []OriginProbeModel{})
+		config.OriginProbes = emptyList
+	} else {
+		config.OriginProbes = types.ListNull(types.ObjectType{AttrTypes: OriginProbeAttrTypes()})
 	}
 
 	// Convert OriginSets — must happen before Domains so uuidToOriginSetName is available

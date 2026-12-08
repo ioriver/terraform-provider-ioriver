@@ -1,7 +1,13 @@
 package provider
 
 import (
+	"context"
 	"fmt"
+	"strings"
+	"testing"
+
+	"github.com/hashicorp/terraform-plugin-framework/attr"
+	"github.com/hashicorp/terraform-plugin-framework/types"
 )
 
 // ---------------------------------------------------------------------------
@@ -17,23 +23,14 @@ resource "ioriver_service" "%s" {
 	certificates = ["%s"]
 	description = "origin-set acceptance test"
 	config = {
+		origins = [
+			{name = "primary", custom_origin = {host = "primary.example.com", protocol = "https"}},
+			{name = "backup", custom_origin = {host = "failover.example.com", protocol = "https"}},
+		]
 		origin_sets = [
 			{
 				name = "my-failover-set"
-				origins = [
-					{
-						custom_origin = {
-							host     = "primary.example.com"
-							protocol = "https"
-						}
-					},
-					{
-						custom_origin = {
-							host     = "failover.example.com"
-							protocol = "https"
-						}
-					},
-				]
+				origins = ["primary", "backup"]
 			}
 		]
 		domains = [
@@ -57,24 +54,15 @@ resource "ioriver_service" "%s" {
 	certificates = ["%s"]
 	description = "origin-set acceptance test"
 	config = {
+		origins = [
+			{name = "primary", custom_origin = {host = "primary.example.com", protocol = "https"}},
+			{name = "backup", custom_origin = {host = "failover.example.com", protocol = "https"}},
+		]
 		origin_sets = [
 			{
 				name                    = "my-failover-set"
 				failover_response_codes = [503, 504]
-				origins = [
-					{
-						custom_origin = {
-							host     = "primary.example.com"
-							protocol = "https"
-						}
-					},
-					{
-						custom_origin = {
-							host     = "failover.example.com"
-							protocol = "https"
-						}
-					},
-				]
+				origins = ["primary", "backup"]
 			}
 		]
 		domains = [
@@ -98,24 +86,15 @@ resource "ioriver_service" "%s" {
 	certificates = ["%s"]
 	description = "origin-set acceptance test"
 	config = {
+		origins = [
+			{name = "primary", custom_origin = {host = "primary2.example.com", protocol = "https"}},
+			{name = "backup", custom_origin = {host = "failover.example.com", protocol = "https"}},
+		]
 		origin_sets = [
 			{
 				name                    = "my-failover-set"
 				failover_response_codes = [503, 504]
-				origins = [
-					{
-						custom_origin = {
-							host     = "primary2.example.com"
-							protocol = "https"
-						}
-					},
-					{
-						custom_origin = {
-							host     = "failover.example.com"
-							protocol = "https"
-						}
-					},
-				]
+				origins = ["primary", "backup"]
 			}
 		]
 		domains = [
@@ -150,25 +129,14 @@ resource "ioriver_service" "%s" {
 					host     = "standalone.example.com"
 					protocol = "https"
 				}
-			}
+			},
+			{name = "primary", custom_origin = {host = "primary2.example.com", protocol = "https"}},
+			{name = "backup", custom_origin = {host = "failover.example.com", protocol = "https"}},
 		]
 		origin_sets = [
 			{
 				name = "my-failover-set"
-				origins = [
-					{
-						custom_origin = {
-							host     = "primary2.example.com"
-							protocol = "https"
-						}
-					},
-					{
-						custom_origin = {
-							host     = "failover.example.com"
-							protocol = "https"
-						}
-					},
-				]
+				origins = ["primary", "backup"]
 			}
 		]
 		domains = [
@@ -225,40 +193,20 @@ resource "ioriver_service" "%s" {
 	certificates = ["%s"]
 	description = "origin-set acceptance test"
 	config = {
+		origins = [
+			{name = "primary", custom_origin = {host = "primary.example.com", protocol = "https"}},
+			{name = "backup", custom_origin = {host = "failover.example.com", protocol = "https"}},
+			{name = "primary-b", custom_origin = {host = "primary-b.example.com", protocol = "https"}},
+			{name = "backup-b", custom_origin = {host = "failover-b.example.com", protocol = "https"}},
+		]
 		origin_sets = [
 			{
 				name = "my-failover-set"
-				origins = [
-					{
-						custom_origin = {
-							host     = "primary.example.com"
-							protocol = "https"
-						}
-					},
-					{
-						custom_origin = {
-							host     = "failover.example.com"
-							protocol = "https"
-						}
-					}
-				]
+				origins = ["primary", "backup"]
 			},
 			{
 				name = "my-failover-set-2"
-				origins = [
-					{
-						custom_origin = {
-							host     = "primary-b.example.com"
-							protocol = "https"
-						}
-					},
-					{
-						custom_origin = {
-							host     = "failover-b.example.com"
-							protocol = "https"
-						}
-					}
-				]
+				origins = ["primary-b", "backup-b"]
 			}
 		]
 		domains = [
@@ -283,40 +231,20 @@ resource "ioriver_service" "%s" {
 	certificates = ["%s"]
 	description = "origin-set acceptance test"
 	config = {
+		origins = [
+			{name = "primary", custom_origin = {host = "primary.example.com", protocol = "https"}},
+			{name = "backup", custom_origin = {host = "failover.example.com", protocol = "https"}},
+			{name = "primary-b", custom_origin = {host = "primary-b.example.com", protocol = "https"}},
+			{name = "backup-b", custom_origin = {host = "failover-b.example.com", protocol = "https"}},
+		]
 		origin_sets = [
 			{
 				name = "my-failover-set-2"
-				origins = [
-					{
-						custom_origin = {
-							host     = "primary-b.example.com"
-							protocol = "https"
-						}
-					},
-					{
-						custom_origin = {
-							host     = "failover-b.example.com"
-							protocol = "https"
-						}
-					}
-				]
+				origins = ["primary-b", "backup-b"]
 			},
 			{
 				name = "my-failover-set"
-				origins = [
-					{
-						custom_origin = {
-							host     = "primary.example.com"
-							protocol = "https"
-						}
-					},
-					{
-						custom_origin = {
-							host     = "failover.example.com"
-							protocol = "https"
-						}
-					}
-				]
+				origins = ["primary", "backup"]
 			}
 		]
 		domains = [
@@ -341,41 +269,21 @@ resource "ioriver_service" "%s" {
 	certificates = ["%s"]
 	description = "origin-set acceptance test"
 	config = {
+		origins = [
+			{name = "primary", custom_origin = {host = "primary.example.com", protocol = "https"}},
+			{name = "backup", custom_origin = {host = "failover.example.com", protocol = "https"}},
+			{name = "primary-b", custom_origin = {host = "primary-b.example.com", protocol = "https"}},
+			{name = "backup-b", custom_origin = {host = "failover-b.example.com", protocol = "https"}},
+		]
 		origin_sets = [
 			{
 				name                    = "my-failover-set-2"
 				failover_response_codes = [503, 504]
-				origins = [
-					{
-						custom_origin = {
-							host     = "primary-b.example.com"
-							protocol = "https"
-						}
-					},
-					{
-						custom_origin = {
-							host     = "failover-b.example.com"
-							protocol = "https"
-						}
-					}
-				]
+				origins = ["primary-b", "backup-b"]
 			},
 			{
 				name = "my-failover-set"
-				origins = [
-					{
-						custom_origin = {
-							host     = "primary.example.com"
-							protocol = "https"
-						}
-					},
-					{
-						custom_origin = {
-							host     = "failover.example.com"
-							protocol = "https"
-						}
-					}
-				]
+				origins = ["primary", "backup"]
 			}
 		]
 		domains = [
@@ -394,4 +302,110 @@ resource "ioriver_service" "%s" {
 	}
 
 	return fmt.Sprintf(steps[idx], resourceName, resourceName, certId, domainHost)
+}
+
+func TestOriginSetsToMapNewShapeAndSharedOrigin(t *testing.T) {
+	ctx := context.Background()
+	transform := &ServiceTransformContext{
+		OriginNamesToUUIDs: map[string]string{
+			"shared": "shared-uuid",
+			"backup": "backup-uuid",
+		},
+		OriginProbeNamesToUUIDs: map[string]string{},
+	}
+	set := OriginSetModel{
+		Uuid:                    types.StringValue("set-uuid"),
+		Name:                    types.StringValue("set"),
+		FailoverResponseCodes:   types.ListValueMust(types.Int64Type, []attr.Value{types.Int64Value(503)}),
+		FailoverOnTrafficErrors: types.BoolValue(true),
+		FailoverOnProbeError:    types.BoolValue(false),
+		Probe:                   types.StringNull(),
+		Origins: types.ListValueMust(types.StringType, []attr.Value{
+			types.StringValue("shared"),
+			types.StringValue("backup"),
+		}),
+	}
+
+	rawSets, _, err := OriginSetsToMap(ctx, []OriginSetModel{set}, transform)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(rawSets) != 1 {
+		t.Fatalf("expected one origin set, got %d", len(rawSets))
+	}
+	setMap := rawSets[0].(map[string]interface{})
+	ids, ok := setMap["origin_ids"].([]interface{})
+	if !ok || len(ids) != 2 {
+		t.Fatalf("expected two origin_ids, got %#v", setMap["origin_ids"])
+	}
+	if ids[0] != "shared-uuid" || ids[1] != "backup-uuid" {
+		t.Fatalf("expected origin name to UUID mapping, got %#v", ids)
+	}
+}
+
+func TestOriginSetsFromMapResolvesOriginIDs(t *testing.T) {
+	ctx := context.Background()
+	transform := &ServiceTransformContext{
+		DesiredOriginSetOrder:   []string{},
+		OriginProbeNamesToUUIDs: map[string]string{},
+		OriginNamesToUUIDs:      map[string]string{"origin-a": "origin-a"},
+	}
+	raw := []interface{}{map[string]interface{}{
+		"uuid":                       "set-a",
+		"name":                       "set",
+		"origin_ids":                 []interface{}{"origin-a"},
+		"failover_on_traffic_errors": true,
+		"failover_on_probe_error":    false,
+	}}
+	sets, _, err := OriginSetsFromMap(ctx, raw, transform)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(sets) != 1 || sets[0].Origins.IsNull() || sets[0].Origins.IsUnknown() {
+		t.Fatalf("unexpected origin set read result: %#v", sets)
+	}
+	names := []string{}
+	if diags := sets[0].Origins.ElementsAs(ctx, &names, false); diags.HasError() {
+		t.Fatal("failed to read origin names")
+	}
+	if len(names) != 1 || names[0] != "origin-a" {
+		t.Fatalf("expected resolved origin name, got %#v", names)
+	}
+}
+
+func TestValidateOriginProbeModel(t *testing.T) {
+	probe := OriginProbeModel{
+		Name:            types.StringValue("fast"),
+		IntervalSeconds: types.Int64Value(1),
+		TimeoutMs:       types.Int64Value(1500),
+	}
+	errs := ValidateOriginProbeModel(probe, 0)
+	if len(errs) != 1 {
+		t.Fatalf("expected probe timing validation error, got %#v", errs)
+	}
+}
+
+func TestValidateOriginSetModelRequiresProbeAndEnabledOrigin(t *testing.T) {
+	set := OriginSetModel{
+		Name:                 types.StringValue("set"),
+		FailoverOnProbeError: types.BoolValue(true),
+		Probe:                types.StringNull(),
+		Origins: types.ListValueMust(types.StringType, []attr.Value{
+			types.StringValue("primary"),
+			types.StringValue("backup"),
+		}),
+	}
+	topOrigins := []OriginModel{
+		{Name: types.StringValue("primary"), Disabled: types.BoolValue(true)},
+		{Name: types.StringValue("backup"), Disabled: types.BoolValue(true)},
+	}
+	errs := ValidateOriginSetModel(context.Background(), set, 0, topOrigins, map[string]struct{}{})
+
+	joined := fmt.Sprint(errs)
+	if !strings.Contains(joined, "at least one enabled origin") {
+		t.Fatalf("expected enabled-origin validation, got %#v", errs)
+	}
+	if !strings.Contains(joined, "no probe is configured") {
+		t.Fatalf("expected probe validation, got %#v", errs)
+	}
 }

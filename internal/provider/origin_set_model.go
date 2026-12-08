@@ -6,68 +6,118 @@ import (
 
 	"github.com/hashicorp/terraform-plugin-framework/attr"
 	"github.com/hashicorp/terraform-plugin-framework/resource/schema"
+	"github.com/hashicorp/terraform-plugin-framework/resource/schema/booldefault"
 	"github.com/hashicorp/terraform-plugin-framework/resource/schema/listdefault"
 	"github.com/hashicorp/terraform-plugin-framework/types"
 )
 
-// OriginSetOriginModel is used for origins embedded inside an origin_set.
-// It has no Name (anonymous) and no Shield (shield is on the set itself).
-type OriginSetOriginModel struct {
-	Uuid         types.String       `tfsdk:"uuid"`
-	Path         types.String       `tfsdk:"path"`
-	VerifySSL    types.Bool         `tfsdk:"verify_ssl"`
-	TimeoutMs    types.Int64        `tfsdk:"timeout_ms"`
-	SNIHostname  types.String       `tfsdk:"sni_hostname"`
-	CustomOrigin *CustomOriginModel `tfsdk:"custom_origin"`
-	S3Origin     *S3OriginModel     `tfsdk:"s3_origin"`
-}
-
-// toOriginModel converts an OriginSetOriginModel to a full OriginModel,
-// injecting the set-level shield so ModelToMap() can serialise it correctly.
-func (o *OriginSetOriginModel) toOriginModel(shield *OriginShieldModel) OriginModel {
-	return OriginModel{
-		Uuid:         o.Uuid,
-		Name:         types.StringValue(""),
-		Path:         o.Path,
-		VerifySSL:    o.VerifySSL,
-		TimeoutMs:    o.TimeoutMs,
-		SNIHostname:  o.SNIHostname,
-		Shield:       shield,
-		CustomOrigin: o.CustomOrigin,
-		S3Origin:     o.S3Origin,
-	}
-}
-
 // OriginSetModel is the TF model for an origin set.
 type OriginSetModel struct {
-	Uuid                  types.String           `tfsdk:"uuid"`
-	Name                  types.String           `tfsdk:"name"`
-	FailoverResponseCodes types.List             `tfsdk:"failover_response_codes"`
-	Origins               []OriginSetOriginModel `tfsdk:"origins"`
-	Shield                *OriginShieldModel     `tfsdk:"shield"`
+	Uuid                    types.String `tfsdk:"uuid"`
+	Name                    types.String `tfsdk:"name"`
+	FailoverResponseCodes   types.List   `tfsdk:"failover_response_codes"`
+	FailoverOnTrafficErrors types.Bool   `tfsdk:"failover_on_traffic_errors"`
+	FailoverOnProbeError    types.Bool   `tfsdk:"failover_on_probe_error"`
+	Probe                   types.String `tfsdk:"probe"`
+	Origins                 types.List   `tfsdk:"origins"`
 }
 
 func (o OriginSetModel) GetName() string {
 	return o.Name.ValueString()
 }
 
+// ValidateOriginSetModel validates origin-set-specific constraints.
+func ValidateOriginSetModel(ctx context.Context, set OriginSetModel, index int, topOrigins []OriginModel, probeNames map[string]struct{}) []string {
+	var errs []string
+	name := set.Name.ValueString()
+
+	originNames := []string{}
+	if !set.Origins.IsNull() && !set.Origins.IsUnknown() {
+		if diags := set.Origins.ElementsAs(ctx, &originNames, false); diags.HasError() {
+			errs = append(errs, fmt.Sprintf("origin_sets[%d] (%q) contains invalid origin references", index, name))
+		}
+	}
+
+	if len(originNames) != 2 {
+		errs = append(errs, fmt.Sprintf(
+			"origin_sets[%d] (%q) must have exactly 2 origins for failover, but has %d",
+			index, name, len(originNames),
+		))
+	}
+
+	topByName := make(map[string]OriginModel)
+	for i := range topOrigins {
+		topByName[topOrigins[i].Name.ValueString()] = topOrigins[i]
+	}
+
+	seen := make(map[string]struct{})
+	enabled := 0
+	for originIndex, originName := range originNames {
+		if _, exists := seen[originName]; exists {
+			errs = append(errs, fmt.Sprintf(
+				"origin_sets[%d] contains origin %q more than once",
+				index, originName,
+			))
+		}
+		seen[originName] = struct{}{}
+
+		origin, exists := topByName[originName]
+		if !exists {
+			errs = append(errs, fmt.Sprintf(
+				"origin_sets[%d].origins[%d] references unknown origin %q",
+				index, originIndex, originName,
+			))
+			continue
+		}
+		if !origin.Disabled.IsNull() && !origin.Disabled.IsUnknown() && origin.Disabled.ValueBool() {
+			continue
+		}
+		enabled++
+	}
+
+	if enabled == 0 {
+		errs = append(errs, fmt.Sprintf(
+			"origin_sets[%d] (%q) must have at least one enabled origin",
+			index, name,
+		))
+	}
+	if set.FailoverOnProbeError.ValueBool() &&
+		(set.Probe.IsNull() || set.Probe.IsUnknown() || set.Probe.ValueString() == "") {
+		errs = append(errs, fmt.Sprintf(
+			"origin_sets[%d] (%q) enables probe failover, but no probe is configured",
+			index, name,
+		))
+	}
+	if !set.Probe.IsNull() && !set.Probe.IsUnknown() && set.Probe.ValueString() != "" {
+		if _, exists := probeNames[set.Probe.ValueString()]; !exists {
+			errs = append(errs, fmt.Sprintf(
+				"origin_sets[%d] (%q) references probe %q, which is not defined in origin_probes",
+				index, name, set.Probe.ValueString(),
+			))
+		}
+	}
+	return errs
+}
+
+// ValidateOriginSetsModel validates all origin sets and top-level origin
+// endpoint conflicts.
+func ValidateOriginSetsModel(ctx context.Context, originSets []OriginSetModel, topOrigins []OriginModel, probeNames map[string]struct{}) []string {
+	var errs []string
+	for i, set := range originSets {
+		errs = append(errs, ValidateOriginSetModel(ctx, set, i, topOrigins, probeNames)...)
+	}
+	return errs
+}
+
 func OriginSetAttrTypes() map[string]attr.Type {
 	return map[string]attr.Type{
-		"uuid":                    types.StringType,
-		"name":                    types.StringType,
-		"failover_response_codes": types.ListType{ElemType: types.Int64Type},
-		"origins":                 types.ListType{ElemType: types.ObjectType{AttrTypes: GetOriginSetOriginAttrTypes()}},
-		"shield": types.ObjectType{
-			AttrTypes: map[string]attr.Type{
-				"location": types.ObjectType{
-					AttrTypes: map[string]attr.Type{
-						"country":     types.StringType,
-						"subdivision": types.StringType,
-					},
-				},
-				"providers": types.SetType{ElemType: types.StringType},
-			},
-		},
+		"uuid":                       types.StringType,
+		"name":                       types.StringType,
+		"failover_response_codes":    types.ListType{ElemType: types.Int64Type},
+		"failover_on_traffic_errors": types.BoolType,
+		"failover_on_probe_error":    types.BoolType,
+		"probe":                      types.StringType,
+		"origins":                    types.ListType{ElemType: types.StringType},
 	}
 }
 
@@ -77,12 +127,6 @@ var defaultFailoverCodes = []attr.Value{
 	types.Int64Value(502),
 	types.Int64Value(503),
 	types.Int64Value(504),
-}
-
-// OriginSetOriginAttributes returns schema attributes for origins embedded in an
-// origin_set — base fields only, no "name" (anonymous) and no "shield" (set-level).
-func OriginSetOriginAttributes() map[string]schema.Attribute {
-	return originBaseAttributes()
 }
 
 func OriginSetAttributes() map[string]schema.Attribute {
@@ -107,18 +151,26 @@ func OriginSetAttributes() map[string]schema.Attribute {
 				types.ListValueMust(types.Int64Type, defaultFailoverCodes),
 			),
 		},
-		"origins": schema.ListNestedAttribute{
-			MarkdownDescription: "Exactly two origins: index 0 = primary, index 1 = failover",
-			Required:            true,
-			NestedObject: schema.NestedAttributeObject{
-				Attributes: OriginSetOriginAttributes(),
-			},
+		"failover_on_traffic_errors": schema.BoolAttribute{
+			MarkdownDescription: "Fail over when the primary origin reports traffic errors",
+			Optional:            true,
+			Computed:            true,
+			Default:             booldefault.StaticBool(true),
 		},
-		"shield": schema.SingleNestedAttribute{
-			MarkdownDescription: "Origin shield shared by all origins in the set.\n" +
-				"  - Collapses requests at a chosen PoP before hitting the origin.",
-			Optional:   true,
-			Attributes: shieldNestedAttributes(),
+		"failover_on_probe_error": schema.BoolAttribute{
+			MarkdownDescription: "Fail over when the configured health probe reports an error",
+			Optional:            true,
+			Computed:            true,
+			Default:             booldefault.StaticBool(false),
+		},
+		"probe": schema.StringAttribute{
+			MarkdownDescription: "Name of the origin probe used for probe-based failover",
+			Optional:            true,
+		},
+		"origins": schema.ListAttribute{
+			MarkdownDescription: "Exactly two origin names: index 0 = primary, index 1 = failover",
+			Required:            true,
+			ElementType:         types.StringType,
 		},
 	}
 }
@@ -141,17 +193,22 @@ func OriginSetsToMap(ctx context.Context, originSets []OriginSetModel, updateTra
 		uuid := os.Uuid.ValueString()
 		name := os.Name.ValueString()
 
-		// Serialise origins — inject set-level shield via toOriginModel, then use existing ModelToMap.
-		originsArray := make([]interface{}, 0, len(os.Origins))
-		for j := range os.Origins {
-			om := os.Origins[j].toOriginModel(os.Shield)
-			originMap, err := om.ModelToMap()
-			// Write the generated UUID back so state stays stable across applies.
-			os.Origins[j].Uuid = om.Uuid
-			if err != nil {
-				return nil, nil, fmt.Errorf("origin_set %q origin[%d]: %w", name, j, err)
+		originNames := []string{}
+		if !os.Origins.IsNull() && !os.Origins.IsUnknown() {
+			if diags := os.Origins.ElementsAs(ctx, &originNames, false); diags.HasError() {
+				return nil, nil, fmt.Errorf("origin_set %q: failed to read origin names", name)
 			}
-			originsArray = append(originsArray, originMap)
+		}
+		if len(originNames) != 2 {
+			return nil, nil, fmt.Errorf("origin_set %q: failover requires exactly 2 origin names", name)
+		}
+		originIDs := make([]interface{}, 0, len(originNames))
+		for _, originName := range originNames {
+			originUUID, exists := updateTransformCtx.OriginNamesToUUIDs[originName]
+			if !exists || originUUID == "" {
+				return nil, nil, fmt.Errorf("origin_set %q: origin %q was not found in config.origins", name, originName)
+			}
+			originIDs = append(originIDs, originUUID)
 		}
 
 		// Collect failover_response_codes
@@ -167,13 +224,30 @@ func OriginSetsToMap(ctx context.Context, originSets []OriginSetModel, updateTra
 		}
 
 		osMap := map[string]interface{}{
-			"uuid":    uuid,
-			"name":    name,
-			"type":    "failover", // only supported type; hardcoded
-			"origins": originsArray,
+			"uuid":       uuid,
+			"name":       name,
+			"type":       "failover",
+			"origin_ids": originIDs,
 			"failover_config": map[string]interface{}{
 				"failover_response_codes": codesInterface,
 			},
+		}
+		if !os.FailoverOnTrafficErrors.IsNull() && !os.FailoverOnTrafficErrors.IsUnknown() {
+			osMap["failover_on_traffic_errors"] = os.FailoverOnTrafficErrors.ValueBool()
+		} else {
+			osMap["failover_on_traffic_errors"] = true
+		}
+		if !os.FailoverOnProbeError.IsNull() && !os.FailoverOnProbeError.IsUnknown() {
+			osMap["failover_on_probe_error"] = os.FailoverOnProbeError.ValueBool()
+		} else {
+			osMap["failover_on_probe_error"] = false
+		}
+		if !os.Probe.IsNull() && !os.Probe.IsUnknown() && os.Probe.ValueString() != "" {
+			if uuid, ok := updateTransformCtx.OriginProbeNamesToUUIDs[os.Probe.ValueString()]; ok {
+				osMap["probe_id"] = uuid
+			} else {
+				return nil, nil, fmt.Errorf("origin_set %q: probe %q was not found in origin_probes", name, os.Probe.ValueString())
+			}
 		}
 		result = append(result, osMap)
 		namesToUUIDs[name] = uuid
@@ -230,37 +304,83 @@ func OriginSetsFromMap(ctx context.Context, raw []interface{}, updateTransformCt
 			}
 		}
 		m.FailoverResponseCodes = types.ListValueMust(types.Int64Type, codes)
+		if value, ok := osMap["failover_on_traffic_errors"].(bool); ok {
+			m.FailoverOnTrafficErrors = types.BoolValue(value)
+		} else {
+			m.FailoverOnTrafficErrors = types.BoolValue(true)
+		}
+		if value, ok := osMap["failover_on_probe_error"].(bool); ok {
+			m.FailoverOnProbeError = types.BoolValue(value)
+		} else {
+			m.FailoverOnProbeError = types.BoolValue(false)
+		}
+		if probeID, ok := osMap["probe_id"].(string); ok {
+			for name, uuid := range updateTransformCtx.OriginProbeNamesToUUIDs {
+				if uuid == probeID {
+					m.Probe = types.StringValue(name)
+					break
+				}
+			}
+			if m.Probe.IsNull() || m.Probe.IsUnknown() {
+				m.Probe = types.StringValue(probeID)
+			}
+		} else {
+			m.Probe = types.StringNull()
+		}
 
-		// Deserialise origins (reuse originFromMap).
-		// Shield is the same on every origin in the set; lift it to the set level
-		// from origin[0] and clear it on each individual origin.
-		if originsRaw, ok := osMap["origins"].([]interface{}); ok {
-			for i, o := range originsRaw {
-				oMap, ok := o.(map[string]interface{})
+		originNames := []string{}
+		if originIDs, ok := osMap["origin_ids"].([]interface{}); ok {
+			uuidToName := make(map[string]string)
+			for originName, originUUID := range updateTransformCtx.OriginNamesToUUIDs {
+				uuidToName[originUUID] = originName
+			}
+			for _, rawID := range originIDs {
+				id, ok := rawID.(string)
 				if !ok {
 					continue
 				}
-				origin, err := originFromMap(ctx, oMap)
-				if err != nil {
-					return nil, nil, fmt.Errorf("origin_set %q: %w", name, err)
+				originName, found := uuidToName[id]
+				if !found {
+					return nil, nil, fmt.Errorf("origin_set %q: origin UUID %q was not found in config.origins", name, id)
 				}
-				// Name is not in the backend payload for origin-set origins.
-				// Lift shield from the first origin up to the set model.
-				if i == 0 {
-					m.Shield = origin.Shield
+				originNames = append(originNames, originName)
+			}
+		} else if originsRaw, ok := osMap["origins"].([]interface{}); ok {
+			// Legacy backend responses: preserve a stable positional name fallback
+			// until state is refreshed. Top-level origins use their existing names
+			// when they are present in the response.
+			for i, rawOrigin := range originsRaw {
+				oMap, ok := rawOrigin.(map[string]interface{})
+				if !ok {
+					continue
 				}
-				// Store as OriginSetOriginModel (no name, no shield).
-				m.Origins = append(m.Origins, OriginSetOriginModel{
-					Uuid:         origin.Uuid,
-					Path:         origin.Path,
-					VerifySSL:    origin.VerifySSL,
-					TimeoutMs:    origin.TimeoutMs,
-					SNIHostname:  origin.SNIHostname,
-					CustomOrigin: origin.CustomOrigin,
-					S3Origin:     origin.S3Origin,
-				})
+				uuid, _ := oMap["uuid"].(string)
+				originName := ""
+				if uuid != "" {
+					for name, originUUID := range updateTransformCtx.OriginNamesToUUIDs {
+						if originUUID == uuid {
+							originName = name
+							break
+						}
+					}
+				}
+				if originName == "" {
+					positionName := "secondary"
+					if i == 0 {
+						positionName = "primary"
+					}
+					originName = fmt.Sprintf("%s-%s", name, positionName)
+				}
+				originNames = append(originNames, originName)
 			}
 		}
+		m.Origins = types.ListValueMust(types.StringType, func() []attr.Value {
+			values := make([]attr.Value, 0, len(originNames))
+			for _, originName := range originNames {
+				values = append(values, types.StringValue(originName))
+			}
+			return values
+		}())
 
 		models = append(models, m)
 	}

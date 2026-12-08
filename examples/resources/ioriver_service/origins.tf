@@ -39,27 +39,30 @@ resource "ioriver_service" "origin_set_mtls" {
   certificates = [ioriver_certificate.cert.id]
 
   config = {
+    origins = [
+      {
+        name = "origin-set-primary"
+        custom_origin = {
+          host                = "primary.example.com"
+          protocol            = "https"
+          enable_mtls         = true
+          mtls_certificate_id = ioriver_certificate.origin_client.id
+        }
+      },
+      {
+        name = "origin-set-backup"
+        custom_origin = {
+          host                = "failover.example.com"
+          protocol            = "https"
+          enable_mtls         = true
+          mtls_certificate_id = ioriver_certificate.origin_client.id
+        }
+      },
+    ]
     origin_sets = [
       {
-        name = "mtls-failover"
-        origins = [
-          {
-            custom_origin = {
-              host                = "primary.example.com"
-              protocol            = "https"
-              enable_mtls         = true
-              mtls_certificate_id = ioriver_certificate.origin_client.id
-            }
-          },
-          {
-            custom_origin = {
-              host                = "failover.example.com"
-              protocol            = "https"
-              enable_mtls         = true
-              mtls_certificate_id = ioriver_certificate.origin_client.id
-            }
-          },
-        ]
+        name    = "mtls-failover"
+        origins = ["origin-set-primary", "origin-set-backup"]
       }
     ]
     domains = [

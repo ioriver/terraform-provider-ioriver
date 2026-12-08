@@ -1,3 +1,11 @@
+## Unreleased
+
+## [1.12.0] - 2026-12-08
+
+### Added
+- Origin sets reference top-level origin names and send backend origin UUID references.
+- Added probe-based failover, traffic-error failover flags, and disabled set origins.
+
 ## [1.4.0] - 2026-07-06
 
 ### Added

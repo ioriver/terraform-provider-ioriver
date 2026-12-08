@@ -49,6 +49,7 @@ type OriginModel struct {
 	TimeoutMs   types.Int64        `tfsdk:"timeout_ms"`
 	SNIHostname types.String       `tfsdk:"sni_hostname"`
 	Shield      *OriginShieldModel `tfsdk:"shield"`
+	Disabled    types.Bool         `tfsdk:"disabled"`
 
 	// Exactly ONE of these
 	CustomOrigin *CustomOriginModel `tfsdk:"custom_origin"`
@@ -58,6 +59,44 @@ type OriginModel struct {
 // Implement "Nameable" interface in utils.go
 func (o OriginModel) GetName() string {
 	return o.Name.ValueString()
+}
+
+func originModelEndpointKey(origin *OriginModel) string {
+	if origin == nil {
+		return ""
+	}
+	if origin.CustomOrigin != nil {
+		host := origin.CustomOrigin.Host.ValueString()
+		protocol := origin.CustomOrigin.Protocol.ValueString()
+		httpPort := origin.CustomOrigin.CustomHttpPort.ValueInt64()
+		httpsPort := origin.CustomOrigin.CustomHttpsPort.ValueInt64()
+		path := origin.Path.ValueString()
+		if host != "" {
+			return fmt.Sprintf("custom:%s:%s:%d:%d:%s", host, protocol, httpPort, httpsPort, path)
+		}
+	}
+	if origin.S3Origin != nil {
+		host := origin.S3Origin.Host.ValueString()
+		path := origin.Path.ValueString()
+		if host != "" {
+			return fmt.Sprintf("s3:%s:%s", host, path)
+		}
+	}
+	return ""
+}
+
+// ValidateOriginModel validates origin-specific cross-field constraints.
+func ValidateOriginModel(origin OriginModel, originName string) []string {
+	var errs []string
+	if field, message := validateCustomOriginMTLS(origin.CustomOrigin); field != "" {
+		errs = append(errs, fmt.Sprintf("custom_origin.%s: %s", field, message))
+	}
+	if origin.S3Origin != nil {
+		if err := validatePrivateS3OriginNegativeFields(&origin, originName); err != nil {
+			errs = append(errs, err.Error())
+		}
+	}
+	return errs
 }
 
 type CustomOriginModel struct {
@@ -95,8 +134,7 @@ type S3OriginModel struct {
 	CredentialsVersion types.Int64  `tfsdk:"credentials_version"` // TF-only counter; increment to push new credentials
 }
 
-// originBaseAttributes returns the schema attributes shared by both OriginModel
-// and OriginSetOriginModel — everything except "name" and "shield".
+// originBaseAttributes returns the common endpoint attributes for origins.
 func originBaseAttributes() map[string]schema.Attribute {
 	return map[string]schema.Attribute{
 		"uuid": schema.StringAttribute{
@@ -279,6 +317,11 @@ func OriginAttributes() map[string]schema.Attribute {
 		MarkdownDescription: "Origin mapping ID (used for referencing in domain mappings)",
 		Required:            true,
 	}
+	attrs["disabled"] = schema.BoolAttribute{
+		MarkdownDescription: "Whether this origin is disabled",
+		Optional:            true,
+		Computed:            true,
+	}
 	attrs["shield"] = schema.SingleNestedAttribute{
 		MarkdownDescription: "Origin shield configuration.\n" +
 			"  - Collapses requests at a chosen location before hitting the origin",
@@ -292,6 +335,7 @@ func GetOriginAttrTypes() map[string]attr.Type {
 	return map[string]attr.Type{
 		"name":         types.StringType,
 		"uuid":         types.StringType,
+		"disabled":     types.BoolType,
 		"path":         types.StringType,
 		"verify_ssl":   types.BoolType,
 		"timeout_ms":   types.Int64Type,
@@ -307,40 +351,6 @@ func GetOriginAttrTypes() map[string]attr.Type {
 				"providers": types.SetType{ElemType: types.StringType},
 			},
 		},
-		"custom_origin": types.ObjectType{
-			AttrTypes: map[string]attr.Type{
-				"host":                types.StringType,
-				"protocol":            types.StringType,
-				"custom_http_port":    types.Int64Type,
-				"custom_https_port":   types.Int64Type,
-				"enable_mtls":         types.BoolType,
-				"mtls_certificate_id": types.StringType,
-			},
-		},
-		"s3_origin": types.ObjectType{
-			AttrTypes: map[string]attr.Type{
-				"host":                types.StringType,
-				"is_static_website":   types.BoolType,
-				"is_private":          types.BoolType,
-				"s3_aws_region":       types.StringType,
-				"s3_bucket_name":      types.StringType,
-				"s3_aws_key":          types.StringType,
-				"s3_aws_secret":       types.StringType,
-				"credentials_version": types.Int64Type,
-			},
-		},
-	}
-}
-
-// GetOriginSetOriginAttrTypes returns attr types for OriginSetOriginModel —
-// base fields only, no "name" and no "shield".
-func GetOriginSetOriginAttrTypes() map[string]attr.Type {
-	return map[string]attr.Type{
-		"uuid":         types.StringType,
-		"path":         types.StringType,
-		"verify_ssl":   types.BoolType,
-		"timeout_ms":   types.Int64Type,
-		"sni_hostname": types.StringType,
 		"custom_origin": types.ObjectType{
 			AttrTypes: map[string]attr.Type{
 				"host":                types.StringType,
@@ -448,6 +458,9 @@ func (o *OriginModel) ModelToMap() (map[string]interface{}, error) {
 	// Add sni_hostname if set
 	if !o.SNIHostname.IsNull() && !o.SNIHostname.IsUnknown() {
 		originMap["sni_hostname"] = o.SNIHostname.ValueString()
+	}
+	if !o.Disabled.IsNull() && !o.Disabled.IsUnknown() {
+		originMap["disabled"] = o.Disabled.ValueBool()
 	}
 
 	// Add shield if present
@@ -626,6 +639,11 @@ func originFromMap(ctx context.Context, originMap map[string]interface{}) (*Orig
 	// Extract sni_hostname
 	if sniHostname, ok := originMap["sni_hostname"].(string); ok {
 		origin.SNIHostname = types.StringValue(sniHostname)
+	}
+	if disabled, ok := originMap["disabled"].(bool); ok {
+		origin.Disabled = types.BoolValue(disabled)
+	} else {
+		origin.Disabled = types.BoolValue(false)
 	}
 
 	// Extract shield

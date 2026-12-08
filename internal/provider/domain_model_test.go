@@ -203,41 +203,19 @@ resource "ioriver_service" "%s" {
 					protocol = "https"
 				}
 			},
+			{name = "alpha-primary", custom_origin = {host = "alpha-primary.example.com", protocol = "https"}},
+			{name = "alpha-failover", custom_origin = {host = "alpha-failover.example.com", protocol = "https"}},
+			{name = "beta-primary", custom_origin = {host = "beta-primary.example.com", protocol = "https"}},
+			{name = "beta-failover", custom_origin = {host = "beta-failover.example.com", protocol = "https"}},
 		]
 		origin_sets = [
 			{
 				name = "set-alpha"
-				origins = [
-					{
-						custom_origin = {
-							host     = "alpha-primary.example.com"
-							protocol = "https"
-						}
-					},
-					{
-						custom_origin = {
-							host     = "alpha-failover.example.com"
-							protocol = "https"
-						}
-					},
-				]
+				origins = ["alpha-primary", "alpha-failover"]
 			},
 			{
 				name = "set-beta"
-				origins = [
-					{
-						custom_origin = {
-							host     = "beta-primary.example.com"
-							protocol = "https"
-						}
-					},
-					{
-						custom_origin = {
-							host     = "beta-failover.example.com"
-							protocol = "https"
-						}
-					},
-				]
+				origins = ["beta-primary", "beta-failover"]
 			},
 		]
 		domains = [
@@ -284,24 +262,13 @@ resource "ioriver_service" "%s" {
 					protocol = "https"
 				}
 			},
+			{name = "alpha-primary", custom_origin = {host = "alpha-primary.example.com", protocol = "https"}},
+			{name = "alpha-failover", custom_origin = {host = "alpha-failover.example.com", protocol = "https"}},
 		]
 		origin_sets = [
 			{
 				name = "set-alpha"
-				origins = [
-					{
-						custom_origin = {
-							host     = "alpha-primary.example.com"
-							protocol = "https"
-						}
-					},
-					{
-						custom_origin = {
-							host     = "alpha-failover.example.com"
-							protocol = "https"
-						}
-					},
-				]
+				origins = ["alpha-primary", "alpha-failover"]
 			},
 		]
 		domains = [

@@ -22,6 +22,155 @@ import (
 
 var serviceResourceType string = "ioriver_service"
 
+<<<<<<< Updated upstream
+=======
+func TestServiceBotManagementWebKeyPlan(t *testing.T) {
+	ctx := context.Background()
+	r := &ServiceResource{}
+	var schemaResp frameworkresource.SchemaResponse
+	r.Schema(ctx, frameworkresource.SchemaRequest{}, &schemaResp)
+	keyPath := path.Root("config").AtName("security").AtName("bot_management").AtName("web_key")
+
+	makeState := func(t *testing.T, name string, enabled bool, key types.String) tfsdk.State {
+		t.Helper()
+		botAttrs := defaultBotManagementValue.Attributes()
+		botAttrs["web_key"] = key
+		bot := types.ObjectValueMust(BotManagementAttrTypes(), botAttrs)
+		securityAttrs := defaultSecurityValue.Attributes()
+		securityAttrs["enabled"] = types.BoolValue(enabled)
+		securityAttrs["bot_management"] = bot
+		security := types.ObjectValueMust(SecurityAttrTypes(), securityAttrs)
+		config, diags := types.ObjectValueFrom(ctx, ConfigAttrTypes(), ServiceConfigModel{
+			Protocol: types.ObjectNull(ProtocolAttrTypes()), GeoFencing: types.ObjectNull(GeoFencingAttrTypes()),
+			Domains:         types.ListNull(types.ObjectType{AttrTypes: DomainAttrTypes()}),
+			Origins:         types.ListNull(types.ObjectType{AttrTypes: GetOriginAttrTypes()}),
+			OriginSets:      types.ListNull(types.ObjectType{AttrTypes: OriginSetAttrTypes()}),
+			OriginProbes:    types.ListNull(types.ObjectType{AttrTypes: OriginProbeAttrTypes()}),
+			Behaviors:       types.ObjectNull(BehaviorsBlockAttrTypes()),
+			LogDestinations: types.ListNull(types.ObjectType{AttrTypes: LogDestinationAttrTypes()}),
+			Compute:         types.ObjectNull(ComputeAttrTypes()), Security: security,
+		})
+		if diags.HasError() {
+			t.Fatal(diags)
+		}
+		state := tfsdk.State{Schema: schemaResp.Schema}
+		diags = state.Set(ctx, &ServiceResourceModel{
+			Id: types.StringValue("id"), Name: types.StringValue(name), ConfigObject: config,
+			Certificates: types.SetNull(types.StringType),
+		})
+		if diags.HasError() {
+			t.Fatal(diags)
+		}
+		return state
+	}
+
+	for _, tc := range []struct {
+		name        string
+		oldName     string
+		newName     string
+		oldEnabled  bool
+		newEnabled  bool
+		key         types.String
+		wantUnknown bool
+	}{
+		{"disabled no-op", "service", "service", false, false, types.StringNull(), false},
+		{"enable waf with empty key", "service", "service", false, true, types.StringValue(""), true},
+		{"enable waf with null key", "service", "service", false, true, types.StringNull(), true},
+		{"enabled no-op with empty key", "service", "service", true, true, types.StringValue(""), false},
+		{"enabled update with empty key", "service", "renamed", true, true, types.StringValue(""), true},
+		{"disabled update with empty key", "service", "renamed", false, false, types.StringValue(""), false},
+		{"enable waf with existing key", "service", "service", false, true, types.StringValue("existing"), false},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			state := makeState(t, tc.oldName, tc.oldEnabled, tc.key)
+			plannedState := makeState(t, tc.newName, tc.newEnabled, tc.key)
+			plan := tfsdk.Plan{Schema: plannedState.Schema, Raw: plannedState.Raw}
+			resp := frameworkresource.ModifyPlanResponse{Plan: plan}
+			r.ModifyPlan(ctx, frameworkresource.ModifyPlanRequest{
+				Config: tfsdk.Config{Schema: plannedState.Schema, Raw: plannedState.Raw},
+				State:  state, Plan: plan,
+			}, &resp)
+			if resp.Diagnostics.HasError() {
+				t.Fatal(resp.Diagnostics)
+			}
+			var got types.String
+			if diags := resp.Plan.GetAttribute(ctx, keyPath, &got); diags.HasError() {
+				t.Fatal(diags)
+			}
+			if got.IsUnknown() != tc.wantUnknown || (!tc.wantUnknown && !got.Equal(tc.key)) {
+				t.Fatalf("planned web_key = %s; want unknown=%t and prior value %s", got, tc.wantUnknown, tc.key)
+			}
+		})
+	}
+}
+
+func TestAccIORiverService_BotManagementGeneratedWebKey(t *testing.T) {
+	t.Parallel()
+	var service ServiceWithConfig
+	var testedObj TestedService
+	name := generateRandomResourceName()
+	certID := os.Getenv("IORIVER_TEST_CERT_ID")
+	domain := os.Getenv("IORIVER_TEST_DOMAIN")
+	resourceName := serviceResourceType + "." + name
+	keyPath := "config.security.bot_management.web_key"
+	configFor := func(enabled bool) string {
+		return fmt.Sprintf(`
+resource "ioriver_service" "%s" {
+  name         = %q
+  description  = "Bot management web key test"
+  certificates = [%q]
+  config = {
+    origins = [{
+      name = "origin-1"
+      custom_origin = {
+        host     = "origin.example.com"
+        protocol = "https"
+      }
+    }]
+    domains = [{
+      domain = %q
+      mappings = [{
+        target_mapping = "origin-1"
+      }]
+    }]
+    security = {
+      enabled = %t
+      waf = {}
+    }
+  }
+}
+`, name, name, certID, domain, enabled)
+	}
+	resource.Test(t, resource.TestCase{
+		PreCheck: func() {
+			testAccPreCheckV2(t)
+			testAccPreEnvVariable(t, APIEndpointEnvVar)
+		},
+		ProtoV6ProviderFactories: testAccProtoV6ProviderFactories,
+		CheckDestroy: func(s *terraform.State) error {
+			return testAccCheckResourceDestroy[ServiceWithConfig](s, testedObj, serviceResourceType)
+		},
+		Steps: []resource.TestStep{
+			{
+				Config: configFor(false),
+				Check: resource.ComposeTestCheckFunc(
+					testAccCheckObjectExists[ServiceWithConfig](resourceName, &service, testedObj),
+					resource.TestCheckResourceAttr(resourceName, keyPath, ""),
+				),
+			},
+			{
+				Config: configFor(true),
+				Check: resource.ComposeTestCheckFunc(
+					testAccCheckObjectExists[ServiceWithConfig](resourceName, &service, testedObj),
+					resource.TestMatchResourceAttr(resourceName, keyPath, regexp.MustCompile(`^.+$`)),
+				),
+			},
+			{Config: configFor(true), PlanOnly: true, ExpectNonEmptyPlan: false},
+		},
+	})
+}
+
+>>>>>>> Stashed changes
 func TestServiceConditionScalarValueShapeOutboundNulls(t *testing.T) {
 	captured := make(chan map[string]interface{}, 1)
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, request *http.Request) {
@@ -1225,8 +1374,10 @@ func TestAccIORiverService_WithOriginSets(t *testing.T) {
 				Check: resource.ComposeTestCheckFunc(
 					testAccCheckObjectExists[ServiceWithConfig](resourceName, &service, testedObj),
 					resource.TestCheckResourceAttr(resourceName, "config.origin_sets.0.name", setName),
-					resource.TestCheckResourceAttr(resourceName, "config.origin_sets.0.origins.0.custom_origin.host", primaryH),
-					resource.TestCheckResourceAttr(resourceName, "config.origin_sets.0.origins.1.custom_origin.host", failoverH),
+					resource.TestCheckResourceAttr(resourceName, "config.origin_sets.0.origins.0", "primary"),
+					resource.TestCheckResourceAttr(resourceName, "config.origin_sets.0.origins.1", "backup"),
+					resource.TestCheckResourceAttr(resourceName, "config.origins.0.custom_origin.host", primaryH),
+					resource.TestCheckResourceAttr(resourceName, "config.origins.1.custom_origin.host", failoverH),
 					resource.TestCheckResourceAttr(resourceName, "config.origin_sets.0.failover_response_codes.#", "4"),
 					resource.TestCheckResourceAttrPair(resourceName, "config.domains.0.mappings.0.target_mapping", resourceName, "config.origin_sets.0.name"),
 					resource.TestCheckResourceAttr(resourceName, "config.domains.0.mappings.0.target_type", "origin_set"),
@@ -1290,7 +1441,7 @@ func TestAccIORiverService_WithOriginSets(t *testing.T) {
 				Config: testAccServiceConfigOriginSetsSteps(2, rndName, certId, domainHost),
 				Check: resource.ComposeTestCheckFunc(
 					testAccCheckObjectExists[ServiceWithConfig](resourceName, &service, testedObj),
-					resource.TestCheckResourceAttr(resourceName, "config.origin_sets.0.origins.0.custom_origin.host", primaryH2),
+					resource.TestCheckResourceAttr(resourceName, "config.origins.0.custom_origin.host", primaryH2),
 				),
 			},
 			{
@@ -1332,22 +1483,24 @@ resource "ioriver_service" "%s" {
   name        = "%s"
   certificates = ["%s"]
   config = {
+    origins = [
+      {
+        name = "only-one"
+        custom_origin = {
+          host = "only-one.example.com"
+          protocol = "https"
+        }
+      }
+    ]
     origin_sets = [
       {
         name = "my-set"
-        origins = [
-          {
-            custom_origin = {
-              host     = "only-one.example.com"
-              protocol = "https"
-            }
-          }
-        ]
+        origins = ["only-one"]
       }
     ]
   }
 }`, rndName, rndName, certId),
-				ExpectError: regexp.MustCompile(`Origin set requires at least 2 origins`),
+				ExpectError: regexp.MustCompile(`Origin set requires exactly 2 origins`),
 			},
 		},
 	})
@@ -2698,7 +2851,7 @@ func TestServiceOriginMTLSValidation(t *testing.T) {
 		},
 		{
 			name:        "origin-set origin requires HTTPS",
-			config:      `origin_sets = [{ name = "set", origins = [{ custom_origin = { host = "primary.example.com", protocol = "http", enable_mtls = true, mtls_certificate_id = "cert" } }, { custom_origin = { host = "backup.example.com" } }] }]`,
+			config:      "origins = [{ name = \"primary\", custom_origin = { host = \"primary.example.com\", protocol = \"http\", enable_mtls = true, mtls_certificate_id = \"cert\" } }, { name = \"backup\", custom_origin = { host = \"backup.example.com\", protocol = \"https\" } }]\norigin_sets = [{ name = \"set\", origins = [\"primary\", \"backup\"] }]",
 			expectError: `custom_origin\.protocol`,
 		},
 		{
