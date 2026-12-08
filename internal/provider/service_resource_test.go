@@ -221,7 +221,10 @@ resource "ioriver_service" "%s" {
 `, name, name, certID, domain, enabled)
 	}
 	resource.Test(t, resource.TestCase{
-		PreCheck:                 func() { testAccPreCheckV2(t) },
+		PreCheck: func() {
+			testAccPreCheckV2(t)
+			testAccPreEnvVariable(t, APIEndpointEnvVar)
+		},
 		ProtoV6ProviderFactories: testAccProtoV6ProviderFactories,
 		CheckDestroy: func(s *terraform.State) error {
 			return testAccCheckResourceDestroy[ServiceWithConfig](s, testedObj, serviceResourceType)
