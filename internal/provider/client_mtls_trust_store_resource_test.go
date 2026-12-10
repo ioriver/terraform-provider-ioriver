@@ -131,13 +131,18 @@ func TestAccIORiverClientMTLSTrustStore(t *testing.T) {
 				Check: check(name+"-renamed", bundle),
 			},
 			{
-				Config: mtlsTrustStoreResourceConfig(name+"-renamed", replacement),
+				Config:             mtlsTrustStoreResourceConfig(name+"-renamed", replacement),
+				PlanOnly:           true,
+				ExpectNonEmptyPlan: true,
+			},
+			{
+				Config: mtlsTrustStoreResourceConfig(name+"-replacement", replacement),
 				ConfigPlanChecks: resource.ConfigPlanChecks{PreApply: []plancheck.PlanCheck{
 					plancheck.ExpectResourceAction(resourceName, plancheck.ResourceActionCreateBeforeDestroy),
 				}},
-				Check: check(name+"-renamed", replacement),
+				Check: check(name+"-replacement", replacement),
 			},
-			{Config: mtlsTrustStoreResourceConfig(name+"-renamed", replacement), PlanOnly: true},
+			{Config: mtlsTrustStoreResourceConfig(name+"-replacement", replacement), PlanOnly: true},
 		},
 	})
 }

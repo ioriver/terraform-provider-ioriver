@@ -3,18 +3,18 @@
 page_title: "ioriver_client_mtls_trust_store Resource - terraform-provider-ioriver"
 subcategory: ""
 description: |-
-  Account-scoped CA trust bundle for client mTLS. Trust stores are immutable; changing name or bundle replaces the resource. Use lifecycle { create_before_destroy = true } when referenced by a service so the service can switch to the replacement before the old trust store is deleted. Deletion fails while any enabled service references the trust store.
+  Account-scoped CA trust bundle for client mTLS. Trust stores are immutable; changing name or bundle replaces the resource. Use lifecycle { create_before_destroy = true } when referenced by a service so the service can switch to the replacement before the old trust store is deleted. Names must be unique within the account, so change the name when replacing the bundle with create-before-destroy. Deletion fails while any enabled service references the trust store.
 ---
 
 # ioriver_client_mtls_trust_store (Resource)
 
-Account-scoped CA trust bundle for client mTLS. Trust stores are immutable; changing name or bundle replaces the resource. Use `lifecycle { create_before_destroy = true }` when referenced by a service so the service can switch to the replacement before the old trust store is deleted. Deletion fails while any enabled service references the trust store.
+Account-scoped CA trust bundle for client mTLS. Trust stores are immutable; changing name or bundle replaces the resource. Use `lifecycle { create_before_destroy = true }` when referenced by a service so the service can switch to the replacement before the old trust store is deleted. Names must be unique within the account, so change the name when replacing the bundle with create-before-destroy. Deletion fails while any enabled service references the trust store.
 
 ## Example Usage
 
 ```terraform
 resource "ioriver_client_mtls_trust_store" "clients" {
-  name   = "trusted-clients"
+  name   = "trusted-clients-${substr(filesha256("${path.module}/certs/client-ca-bundle.pem"), 0, 12)}"
   bundle = file("${path.module}/certs/client-ca-bundle.pem")
 
   # Create the replacement before switching service references and deleting the old store.

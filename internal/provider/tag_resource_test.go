@@ -168,13 +168,14 @@ func TestUpdateTagServicesReconcilesMembership(t *testing.T) {
 		case req.Method == http.MethodPost && req.URL.Path == "/v1/services/service-c/add_tags/":
 			var payload struct {
 				Tags []struct {
-					Name string `json:"name"`
+					Name  string `json:"name"`
+					Color string `json:"color"`
 				} `json:"tags"`
 			}
 			if err := json.NewDecoder(req.Body).Decode(&payload); err != nil {
 				t.Errorf("decode add-tag request: %v", err)
 			}
-			if len(payload.Tags) != 1 || payload.Tags[0].Name != "production" {
+			if len(payload.Tags) != 1 || payload.Tags[0].Name != "production" || payload.Tags[0].Color != "#8232D6" {
 				t.Errorf("add-tag payload = %+v", payload)
 			}
 			added = true
@@ -198,7 +199,7 @@ func TestUpdateTagServicesReconcilesMembership(t *testing.T) {
 
 	client := ioriver.NewClient("test-token")
 	client.EndpointUrl = server.URL + "/"
-	result := updateTagServices(client, ioriver.Tag{Id: "tag-id", Name: "production"}, []string{"service-b", "service-c"})
+	result := updateTagServices(client, ioriver.Tag{Id: "tag-id", Name: "production", Color: "#8232D6"}, []string{"service-b", "service-c"})
 	if result.MembershipError != nil {
 		t.Fatalf("update memberships: %v", result.MembershipError)
 	}
@@ -313,15 +314,16 @@ func (api *tagResourceTestAPI) serveHTTP(w http.ResponseWriter, r *http.Request)
 			}
 			var payload struct {
 				Tags []struct {
-					Name string `json:"name"`
+					Name  string `json:"name"`
+					Color string `json:"color"`
 				} `json:"tags"`
 			}
 			if err := json.NewDecoder(r.Body).Decode(&payload); err != nil {
 				fail(http.StatusBadRequest, err.Error())
 				return
 			}
-			if len(payload.Tags) != 1 || api.tag == nil || payload.Tags[0].Name != api.tag.Name {
-				fail(http.StatusBadRequest, "attachment used stale tag name")
+			if len(payload.Tags) != 1 || api.tag == nil || payload.Tags[0].Name != api.tag.Name || payload.Tags[0].Color != api.tag.Color {
+				fail(http.StatusBadRequest, "attachment must use the current tag name and color")
 				return
 			}
 			api.members[serviceID] = true

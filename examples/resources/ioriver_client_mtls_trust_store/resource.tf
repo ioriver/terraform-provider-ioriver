@@ -1,5 +1,5 @@
 resource "ioriver_client_mtls_trust_store" "clients" {
-  name   = "trusted-clients"
+  name   = "trusted-clients-${substr(filesha256("${path.module}/certs/client-ca-bundle.pem"), 0, 12)}"
   bundle = file("${path.module}/certs/client-ca-bundle.pem")
 
   # Create the replacement before switching service references and deleting the old store.
