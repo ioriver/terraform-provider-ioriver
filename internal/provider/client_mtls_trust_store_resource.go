@@ -44,6 +44,7 @@ func (r *ClientMTLSTrustStoreResource) Schema(ctx context.Context, req resource.
 	resp.Schema = schema.Schema{
 		MarkdownDescription: "Account-scoped CA trust bundle for client mTLS. Trust stores are immutable; changing name or bundle replaces the resource. " +
 			"Use `lifecycle { create_before_destroy = true }` when referenced by a service so the service can switch to the replacement before the old trust store is deleted. " +
+			"Names must be unique within the account, so change the name when replacing the bundle with create-before-destroy. " +
 			"Deletion fails while any enabled service references the trust store.",
 		Attributes: map[string]schema.Attribute{
 			"id": schema.StringAttribute{
