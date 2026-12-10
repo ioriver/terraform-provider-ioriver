@@ -276,7 +276,7 @@ func updateTagServices(client *ioriver.IORiverClient, tag ioriver.Tag, desired [
 		result.MembershipError = err
 		return result
 	}
-	result.MembershipError = reconcileTagServices(client, tag.Id, tag.Name, desired, current)
+	result.MembershipError = reconcileTagServices(client, tag, desired, current)
 	result.Services, err = listTagServiceIDs(client, tag.Id)
 	if err != nil {
 		result.Services = current
@@ -285,16 +285,20 @@ func updateTagServices(client *ioriver.IORiverClient, tag ioriver.Tag, desired [
 	return result
 }
 
-func reconcileTagServices(client *ioriver.IORiverClient, tagID, tagName string, desired, current []string) error {
+func reconcileTagServices(client *ioriver.IORiverClient, tag ioriver.Tag, desired, current []string) error {
 	add, remove := diffTagServices(desired, current)
 	for _, id := range add {
-		if _, err := client.AddServiceTags(id, []string{tagName}); err != nil {
-			return fmt.Errorf("attach tag %s to service %s: %w", tagID, id, err)
+		// The SDK's AddServiceTags omits the color required by the API.
+		payload := struct {
+			Tags []ioriver.Tag `json:"tags"`
+		}{Tags: []ioriver.Tag{{Name: tag.Name, Color: tag.Color}}}
+		if _, err := ioriver.Create[[]ioriver.ServiceTagResult](client, fmt.Sprintf("services/%s/add_tags/", id), payload); err != nil {
+			return fmt.Errorf("attach tag %s to service %s: %w", tag.Id, id, err)
 		}
 	}
 	for _, id := range remove {
-		if _, err := client.RemoveServiceTag(id, tagName); err != nil {
-			return fmt.Errorf("detach tag %s from service %s: %w", tagID, id, err)
+		if _, err := client.RemoveServiceTag(id, tag.Name); err != nil {
+			return fmt.Errorf("detach tag %s from service %s: %w", tag.Id, id, err)
 		}
 	}
 	return nil

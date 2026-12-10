@@ -71,21 +71,21 @@ func TestAccIORiverService_MTLS(t *testing.T) {
 			},
 			{ResourceName: "ioriver_service.test", ImportState: true, ImportStateVerify: true},
 			{
-				Config: mtlsTrustStoreResourceConfig(name, replacement) + mtlsNamedServiceConfig(name, certID, protocol),
+				Config: mtlsTrustStoreResourceConfig(name+"-replacement", replacement) + mtlsNamedServiceConfig(name, certID, protocol),
 				ConfigPlanChecks: resource.ConfigPlanChecks{PreApply: []plancheck.PlanCheck{
 					plancheck.ExpectResourceAction("ioriver_service.test", plancheck.ResourceActionUpdate),
 					plancheck.ExpectResourceAction("ioriver_client_mtls_trust_store.test", plancheck.ResourceActionCreateBeforeDestroy),
 				}},
 				Check: check,
 			},
-			{Config: mtlsTrustStoreResourceConfig(name, replacement) + mtlsNamedServiceConfig(name, certID, protocol), PlanOnly: true},
+			{Config: mtlsTrustStoreResourceConfig(name+"-replacement", replacement) + mtlsNamedServiceConfig(name, certID, protocol), PlanOnly: true},
 			{
-				Config: mtlsTrustStoreResourceConfig(name, replacement) + mtlsNamedServiceConfig(name, certID,
+				Config: mtlsTrustStoreResourceConfig(name+"-replacement", replacement) + mtlsNamedServiceConfig(name, certID,
 					"enable_viewer_mtls = false\nviewer_mtls_truststore_id = ioriver_client_mtls_trust_store.test.id"),
 				Check: resource.TestCheckResourceAttr("ioriver_service.test", "config.protocol.enable_viewer_mtls", "false"),
 			},
 			{
-				Config: mtlsTrustStoreResourceConfig(name, replacement) + mtlsNamedServiceConfig(name, certID, ""),
+				Config: mtlsTrustStoreResourceConfig(name+"-replacement", replacement) + mtlsNamedServiceConfig(name, certID, ""),
 				Check: resource.ComposeTestCheckFunc(
 					resource.TestCheckNoResourceAttr("ioriver_service.test", "config.protocol.enable_viewer_mtls"),
 					resource.TestCheckNoResourceAttr("ioriver_service.test", "config.protocol.viewer_mtls_truststore_id")),
