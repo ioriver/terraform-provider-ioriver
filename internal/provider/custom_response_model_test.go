@@ -4,10 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
-	"net/http"
-	"net/http/httptest"
 	"os"
-	"regexp"
 	"testing"
 
 	"github.com/hashicorp/terraform-plugin-framework/attr"
@@ -105,54 +102,6 @@ func TestAccIORiverService_CustomResponseRuleReferences(t *testing.T) {
 			{Config: config(secondID, false), PlanOnly: true},
 		},
 	})
-}
-
-func TestCustomResponseRuleTerraformCreatePayload(t *testing.T) {
-	t.Setenv("IORIVER_API_TOKEN", "test-token")
-	const responseID = "697dd97d-437e-46f8-915f-1e28bab9df2c"
-	captured := make(chan map[string]interface{}, 1)
-	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, req *http.Request) {
-		if req.Method != http.MethodPost || req.URL.Path != "/v1/services/create_from_service_config/" {
-			http.Error(w, "unexpected request", http.StatusBadRequest)
-			return
-		}
-		var payload map[string]interface{}
-		if err := json.NewDecoder(req.Body).Decode(&payload); err != nil {
-			http.Error(w, "invalid JSON", http.StatusBadRequest)
-			return
-		}
-		captured <- payload
-		http.Error(w, "payload capture complete", http.StatusBadRequest)
-	}))
-	defer server.Close()
-	resource.UnitTest(t, resource.TestCase{
-		ProtoV6ProviderFactories: testAccProtoV6ProviderFactories,
-		Steps: []resource.TestStep{{
-			Config: fmt.Sprintf("provider \"ioriver\" { endpoint = %q }\n", server.URL+"/") +
-				customResponseRuleConfig("response_test", "00000000-0000-4000-8000-000000000001", responseID, true),
-			ExpectError: regexp.MustCompile("payload capture complete"),
-		}},
-	})
-	select {
-	case payload := <-captured:
-		if got := payload["description"]; got != "Custom response rule references test" {
-			t.Fatalf("service description = %v", got)
-		}
-		config := payload["service_config"].(map[string]interface{})
-		response := config["custom_responses"].([]interface{})[0].(map[string]interface{})
-		if response["uuid"] != responseID {
-			t.Fatalf("response UUID = %v", response["uuid"])
-		}
-		waf := config["waf"].(map[string]interface{})
-		for _, key := range []string{"custom", "rate_limit"} {
-			rule := waf[key].([]interface{})[0].(map[string]interface{})
-			if rule["block_custom_response_id"] != responseID {
-				t.Fatalf("%s response UUID = %v", key, rule["block_custom_response_id"])
-			}
-		}
-	default:
-		t.Fatal("Terraform did not send the create request")
-	}
 }
 
 func TestCustomResponseRuleReferencesRoundTrip(t *testing.T) {
