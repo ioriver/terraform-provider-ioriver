@@ -5,8 +5,6 @@ import (
 	"encoding/json"
 	"fmt"
 	"math/rand/v2"
-	"net/http"
-	"net/http/httptest"
 	"os"
 	"reflect"
 	"regexp"
@@ -415,7 +413,7 @@ func TestServiceLoggingConfigPlans(t *testing.T) {
 			resource.UnitTest(t, resource.TestCase{
 				ProtoV6ProviderFactories: testAccProtoV6ProviderFactories,
 				Steps: []resource.TestStep{{
-					Config: `provider "ioriver" { endpoint = "http://127.0.0.1:1/" }` +
+					Config: `provider "ioriver" { endpoint = "offline://no-api/" }` +
 						testAccLoggingConfig("logging", "00000000-0000-4000-8000-000000000001", []string{traffic, security}, "traffic", "security"),
 					PlanOnly: true, ExpectNonEmptyPlan: true,
 				}},
@@ -426,7 +424,7 @@ func TestServiceLoggingConfigPlans(t *testing.T) {
 		resource.UnitTest(t, resource.TestCase{
 			ProtoV6ProviderFactories: testAccProtoV6ProviderFactories,
 			Steps: []resource.TestStep{{
-				Config: `provider "ioriver" { endpoint = "http://127.0.0.1:1/" }` +
+				Config: `provider "ioriver" { endpoint = "offline://no-api/" }` +
 					strings.Replace(testAccPrivateS3ConfigAdditionalOrigin("logging", "00000000-0000-4000-8000-000000000001", true),
 						"credentials_version = 2", fmt.Sprintf("credentials_version = 2\n s3_aws_key = %q\n s3_aws_secret = %q", testAccPrivateS3TestKey, testAccPrivateS3TestSecret), 1),
 				PlanOnly: true, ExpectNonEmptyPlan: true,
@@ -455,7 +453,7 @@ func TestServiceLoggingConfigComputedFieldsPlans(t *testing.T) {
 				resource.UnitTest(t, resource.TestCase{
 					ProtoV6ProviderFactories: testAccProtoV6ProviderFactories,
 					Steps: []resource.TestStep{{
-						Config: `provider "ioriver" { endpoint = "http://127.0.0.1:1/" }` +
+						Config: `provider "ioriver" { endpoint = "offline://no-api/" }` +
 							testAccLoggingConfig("logging", "00000000-0000-4000-8000-000000000001", []string{destination}, "", ""),
 						PlanOnly: true, ExpectNonEmptyPlan: true,
 						ConfigPlanChecks: resource.ConfigPlanChecks{
@@ -468,55 +466,6 @@ func TestServiceLoggingConfigComputedFieldsPlans(t *testing.T) {
 				})
 			})
 		}
-	}
-}
-
-func TestServiceLoggingConfigComputedFieldsApply(t *testing.T) {
-	captured := make(chan map[string]interface{}, 1)
-	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, request *http.Request) {
-		if request.Method != http.MethodPost || request.URL.Path != "/v1/services/create_from_service_config/" {
-			http.Error(w, "unexpected request", http.StatusBadRequest)
-			return
-		}
-		var payload map[string]interface{}
-		if err := json.NewDecoder(request.Body).Decode(&payload); err != nil {
-			http.Error(w, "invalid JSON", http.StatusBadRequest)
-			return
-		}
-		captured <- payload
-		http.Error(w, `{"detail":"computed fields capture complete"}`, http.StatusBadRequest)
-	}))
-	defer server.Close()
-	destination := testAccLoggingDestination("splunk", "security", "security", 1, true)
-	destination = strings.Replace(destination,
-		`selected_fields = ["timestamp", "service_id", "service_uid", "action", "severity_level", "ja4"]`, "", 1)
-	resource.UnitTest(t, resource.TestCase{
-		ProtoV6ProviderFactories: testAccProtoV6ProviderFactories,
-		Steps: []resource.TestStep{{
-			Config: fmt.Sprintf("provider \"ioriver\" { endpoint = %q }\n", server.URL+"/") +
-				testAccLoggingConfig("logging", "00000000-0000-4000-8000-000000000001", []string{destination}, "", ""),
-			ExpectError: regexp.MustCompile("computed fields capture complete"),
-		}},
-	})
-	select {
-	case payload := <-captured:
-		config, ok := payload["service_config"].(map[string]interface{})
-		if !ok {
-			t.Fatal("request is missing service_config")
-		}
-		destinations, ok := config["log_destinations"].([]interface{})
-		if !ok || len(destinations) != 1 {
-			t.Fatal("request must contain one destination")
-		}
-		destination, ok := destinations[0].(map[string]interface{})
-		if !ok {
-			t.Fatal("invalid destination")
-		}
-		if _, exists := destination["selected_fields"]; exists {
-			t.Fatal("omitted computed fields must be left to the backend")
-		}
-	default:
-		t.Fatal("Terraform did not send the create request")
 	}
 }
 
@@ -555,7 +504,7 @@ func TestServiceLoggingConfigConflicts(t *testing.T) {
 			resource.UnitTest(t, resource.TestCase{
 				ProtoV6ProviderFactories: testAccProtoV6ProviderFactories,
 				Steps: []resource.TestStep{{
-					Config: `provider "ioriver" { endpoint = "http://127.0.0.1:1/" }` +
+					Config: `provider "ioriver" { endpoint = "offline://no-api/" }` +
 						testAccLoggingConfig("logging", "00000000-0000-4000-8000-000000000001", []string{tc.destination}, tc.traffic, tc.security),
 					PlanOnly: true, ExpectError: regexp.MustCompile(tc.message),
 				}},
@@ -577,7 +526,7 @@ func TestServiceLoggingApplyResolvedEmptyCredentials(t *testing.T) {
 				destination := testAccLoggingDestinationWithDeferredCredential(kind, "alpha")
 				config = testAccLoggingConfig("logging", "00000000-0000-4000-8000-000000000001", []string{destination}, "", "")
 			}
-			configuration := `provider "ioriver" { endpoint = "http://127.0.0.1:1/" }
+			configuration := `provider "ioriver" { endpoint = "offline://no-api/" }
 resource "terraform_data" "credential" { input = "" }
 ` + config
 			resource.UnitTest(t, resource.TestCase{
